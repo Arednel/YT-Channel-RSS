@@ -13,6 +13,10 @@ All notable changes to this project are documented in this file.
 * Docker installations now have Laravel debug mode disabled by default.
 * Docker now uses `youtube-rss` as the default project name.
 
+### Security
+
+* Docker automatically generates `APP_KEY` and `DB_PASSWORD` on first startup and reuses the saved values afterward.
+
 ### Fixed
 
 * Configured Docker application processes to run as `www-data`, preventing shared cache and storage permission errors.

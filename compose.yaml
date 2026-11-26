@@ -9,8 +9,48 @@ x-app-volumes: &app_volumes
   - storage_app:/var/www/youtube_rss/storage/app
   - storage_framework:/var/www/youtube_rss/storage/framework
   - storage_logs:/var/www/youtube_rss/storage/logs
+  - secrets:/run/youtube-rss-secrets:ro
 
 services:
+    # Secrets initialization
+    secrets-init:
+        build: *app_build
+        working_dir: /var/www/youtube_rss
+        entrypoint: []
+        command:
+            - "php"
+            - "docker/init-secrets.php"
+            - "/run/youtube-rss-secrets"
+            - "/var/lib/mysql-existing"
+            - "/run/youtube-rss-env/.env"
+        user: "0:0"
+        volumes:
+            - secrets:/run/youtube-rss-secrets
+            - dbdata:/var/lib/mysql-existing:ro
+            - ./docker/.env.docker:/run/youtube-rss-env/.env:ro
+        env_file: "docker/.env.docker"
+        restart: "no"
+
+    # Secrets initialization for tests
+    secrets-init-test:
+        profiles: ["test"]
+        build: *app_build
+        working_dir: /var/www/youtube_rss
+        entrypoint: []
+        command:
+            - "php"
+            - "docker/init-secrets.php"
+            - "/run/youtube-rss-secrets"
+            - "/var/lib/mysql-existing"
+            - "/run/youtube-rss-env/.env"
+        user: "0:0"
+        volumes:
+            - secrets_test:/run/youtube-rss-secrets
+            - dbdata_test:/var/lib/mysql-existing:ro
+            - ./docker/.env.testing.docker:/run/youtube-rss-env/.env:ro
+        env_file: "docker/.env.testing.docker"
+        restart: "no"
+
     # Application
     app:
         build: *app_build
@@ -18,25 +58,28 @@ services:
         working_dir: /var/www/youtube_rss
         volumes: *app_volumes
         depends_on:
+            secrets-init:
+                condition: service_completed_successfully
             database:
                 condition: service_healthy
         healthcheck:
             test: ["CMD", "php", "artisan", "about", "--only=environment"]
             timeout: 20s
             retries: 10
-        env_file: "docker/.env.docker"
-    
+
     queue:
         build: *app_build
         working_dir: /var/www/youtube_rss
         command: ["php", "artisan", "queue:work"]
         volumes: *app_volumes
         depends_on:
+            secrets-init:
+                condition: service_completed_successfully
+                restart: true
             app:
                 condition: service_healthy
             database:
                 condition: service_healthy
-        env_file: docker/.env.docker
         restart: unless-stopped
 
     scheduler:
@@ -45,11 +88,13 @@ services:
         command: ["php", "artisan", "schedule:work"]
         volumes: *app_volumes
         depends_on:
+            secrets-init:
+                condition: service_completed_successfully
+                restart: true
             app:
                 condition: service_healthy
             database:
                 condition: service_healthy
-        env_file: docker/.env.docker
         restart: unless-stopped
 
     # One-off test runner
@@ -58,10 +103,13 @@ services:
         build: *app_build
         working_dir: /var/www/youtube_rss
         command: ["php", "artisan", "test"]
+        volumes:
+            - secrets_test:/run/youtube-rss-secrets:ro
         depends_on:
+            secrets-init-test:
+                condition: service_completed_successfully
             database_test:
                 condition: service_healthy
-        env_file: docker/.env.testing.docker
 
     # Web Server
     web:
@@ -81,16 +129,25 @@ services:
         image: mysql:8.0
         volumes:
             - dbdata:/var/lib/mysql
+            - type: volume
+              source: secrets
+              target: /run/youtube-rss-secrets/db_password
+              read_only: true
+              volume:
+                  nocopy: true
+                  subpath: db_password
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
         environment:
             MYSQL_DATABASE: ${DB_DATABASE}
-            MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
-            MYSQL_PASSWORD: ${DB_PASSWORD}
+            MYSQL_ROOT_PASSWORD_FILE: /run/youtube-rss-secrets/db_password
+            MYSQL_PASSWORD_FILE: /run/youtube-rss-secrets/db_password
             MYSQL_USER: ${DB_USERNAME}
         healthcheck:
             test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
             timeout: 20s
             retries: 10
-        env_file: "docker/.env.docker"
 
     # Test Database
     database_test:
@@ -98,16 +155,25 @@ services:
         image: mysql:8.0
         volumes:
             - dbdata_test:/var/lib/mysql
+            - type: volume
+              source: secrets_test
+              target: /run/youtube-rss-secrets/db_password
+              read_only: true
+              volume:
+                  nocopy: true
+                  subpath: db_password
+        depends_on:
+            secrets-init-test:
+                condition: service_completed_successfully
         environment:
             MYSQL_DATABASE: youtube_rss_test
-            MYSQL_ROOT_PASSWORD: laravel
-            MYSQL_PASSWORD: laravel
+            MYSQL_ROOT_PASSWORD_FILE: /run/youtube-rss-secrets/db_password
+            MYSQL_PASSWORD_FILE: /run/youtube-rss-secrets/db_password
             MYSQL_USER: laravel
         healthcheck:
             test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
             timeout: 20s
             retries: 10
-        env_file: "docker/.env.testing.docker"
 
     # Database management (phpMyAdmin)
     # pma:
@@ -116,14 +182,21 @@ services:
     #         - PMA_ARBITRARY=1
     #         - PMA_HOST=${DB_HOST}
     #         - PMA_USER=${DB_USERNAME}
-    #         - PMA_PASSWORD=${DB_PASSWORD}
+    #         - PMA_PASSWORD_FILE=/run/youtube-rss-secrets/db_password
     #         - PMA_PORT=${DB_PORT}
+    #     volumes:
+    #         - type: volume
+    #           source: secrets
+    #           target: /run/youtube-rss-secrets/db_password
+    #           read_only: true
+    #           volume:
+    #               nocopy: true
+    #               subpath: db_password
     #     depends_on:
     #         database:
     #             condition: service_healthy
     #     ports:
     #         - 8888:80
-    #     env_file: "docker/.env.docker"
 
 
 volumes:
@@ -133,3 +206,5 @@ volumes:
     storage_logs:
     dbdata:
     dbdata_test:
+    secrets:
+    secrets_test:

@@ -17,6 +17,8 @@ php artisan test
 
 This is the normal Laravel test command for the project's Unit and Feature coverage.
 
+Docker initializer tests run on Linux and they are skipped on other operating systems.
+
 ### Weekly Logging and Python Process Focused Run
 
 Existing focused command:
@@ -138,10 +140,11 @@ Docker tests use:
 
 - `docker/.env.testing.docker`
 - MySQL host `database_test`
-- separate `dbdata_test` volume
+- separate `dbdata_test` and `secrets_test` volumes
+- automatically generated test `APP_KEY` and `DB_PASSWORD` values unless supplied in the test environment file
 - the Compose `test` profile
 
-The test database is separate from the normal Docker application database.
+The test database and secrets are separate from the application. Secret generation and reuse follow the [Docker Secrets](CONFIGURATION.md#docker-secrets) setup.
 
 ### Python
 
@@ -266,6 +269,16 @@ Covers accepted YouTube channel URL forms, identifier normalization, and duplica
 Covers fixed/custom/unlimited page sizes, Livewire navigation, page resets after search/sort changes, and delete-modal channel choices independent from the current page.
 
 ### Unit Tests
+
+#### Docker
+
+`tests/Unit/Docker/DockerSecretsInitializerTest.php`
+
+- Covers secret generation, reuse, overrides, and refusal to generate a new password for an existing database.
+
+`tests/Unit/Docker/DockerRuntimeEnvironmentTest.php`
+
+- Covers the generated Laravel environment, passwords with special characters, and missing environment files.
 
 #### Logging
 

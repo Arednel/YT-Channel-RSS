@@ -167,6 +167,14 @@ How and when to run maintenance/update commands is documented in [CONFIGURATION.
 
 Laravel remains the application boundary. Python is invoked as a subprocess for YouTube metadata collection; it is not a second web service.
 
+### Docker Startup
+
+Before MySQL starts, `secrets-init` runs `docker/init-secrets.php` to save `APP_KEY`, `DB_PASSWORD`, and a complete `laravel.env` in the `secrets` volume.
+
+The app, queue, and scheduler mount this volume read-only. Their `.env` symlink points to `laravel.env`, so Laravel loads configuration normally. MySQL and optional phpMyAdmin mount only `db_password` through `volume.subpath` and read it through their `_FILE` environment variables.
+
+The test services use the same flow with a separate `secrets_test` volume. For generation and overrides, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
+
 ### Routes and Controllers
 
 Routes are defined in `routes/web.php`.
