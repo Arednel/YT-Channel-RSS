@@ -1,3 +1,5 @@
+name: youtube-rss
+
 x-app-build: &app_build
   context: .
   dockerfile: docker/app.dockerfile

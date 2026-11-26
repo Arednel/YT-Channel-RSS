@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file.
 ### Changed
 
 * Docker installations now have Laravel debug mode disabled by default.
+* Docker now uses `youtube-rss` as the default project name.
 
 ### Fixed
 
