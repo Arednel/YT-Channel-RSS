@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Added
+
+* Added GitHub Actions workflows to automatically run Laravel and Python tests on push and pull requests.
+
 ### Fixed
 
 * Configured Docker application processes to run as `www-data`, preventing shared cache and storage permission errors.
