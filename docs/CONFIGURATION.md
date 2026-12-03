@@ -11,39 +11,37 @@ For test setup, commands, and the current tests, see [TESTING.md](TESTING.md).
 
 Docker is the recommended self-hosted setup.
 
-Requires [Docker Engine 26.0+](https://docs.docker.com/engine) and [Docker Compose 2.26.0+](https://docs.docker.com/compose).
+Requires [Docker Engine 26.0+](https://docs.docker.com/engine) and [Docker Compose 2.34.0+](https://docs.docker.com/compose).
 
-From the project root run:
+#### Local Docker Build
+
+To build the Docker images from the checked-out source, run from the project root:
 
 ```bash
 docker compose --env-file docker/.env.docker up --build -d
 ```
 
 This starts:
-
-- Laravel/PHP-FPM from `docker/app.dockerfile`
+- Laravel/PHP-FPM
 - Laravel queue worker
 - Laravel scheduler worker
-- Nginx from `docker/web.dockerfile`
-- MySQL 8 database
+- Nginx
+- MySQL 8
 
 The app container runs migrations during startup.
 
-After that YT-Channel RSS is available at:
+**After startup**
 
-```text
-http://localhost:8080
-```
+- YT-Channel RSS is available at `http://localhost:8080`.
+- Optional phpMyAdmin is disabled/commented out by default. If enabled in `compose.yaml`, it is available at `http://localhost:8888`.
 
-Docker serves `/storage/*` directly through Nginx, so `php artisan storage:link` is not required inside the Docker setup.
+`compose.yaml` is used for local Docker builds from the checked-out source. It builds the application and web server images from `docker/app.dockerfile` and `docker/web.dockerfile`, and reads local Docker settings from `docker/.env.docker`.
+
+Docker uses the `youtube-rss` Compose project name by default for its containers, volumes, and other Docker resources.
 
 The test database/services are behind the Compose `test` profile and do not start with the normal application command.
 
-phpMyAdmin is disabled/commented out by default. If enabled in `compose.yaml`, its configured access point is:
-
-```text
-http://localhost:8888
-```
+Docker serves `/storage/*` directly through Nginx, so `php artisan storage:link` is not required inside the Docker setup.
 
 #### Docker Secrets
 
@@ -68,44 +66,64 @@ docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp
 
 ### Local / Manual Setup
 
-Local WAMP/manual runtime is the primary development environment.
-
 Requirements:
-
 - PHP 8.3
+- A web server configured to run PHP, for example Apache or Nginx
 - Composer
 - MySQL 8
 - Python 3.14.6 (currently tested version) and pip
 
-Setup:
+Manual installation is tested with WAMP on Windows. Docker serves the application through Nginx with PHP-FPM.
+
+From the project root:
 
 1. Copy `.env.example` to `.env`.
-2. Configure the database and application URL.
-3. Install PHP dependencies:
+
+2. Configure the database and other environment values.
+
+    - In `.env`, configure your MySQL database:
+        ```dotenv
+        DB_CONNECTION=mysql
+        DB_HOST=
+        DB_PORT=
+        DB_DATABASE=
+        DB_USERNAME=
+        DB_PASSWORD=
+        ```
+    - Set `APP_URL` to the site's address and see [Environment Files](#environment-files) for other settings.
+
+3. Configure the web server:
+
+    - Set the site's document root to the project's `public/` directory.
+    - **Apache / WAMP:** enable `mod_rewrite` and set `AllowOverride All` for the site's directory so the bundled [`public/.htaccess`](../public/.htaccess) handles application routes.
+    - **Nginx:** configure PHP-FPM and route application requests through `public/index.php`. See [`docker/vhost.conf`](../docker/vhost.conf) for the Nginx and PHP-FPM configuration used by Docker.
+    - Give the PHP process write access to `storage/` and `bootstrap/cache`.
+
+4. Install PHP dependencies:
 
 ```bash
 composer install
 ```
 
-4. Generate the application key:
+5. Generate the application key:
 
 ```bash
 php artisan key:generate
 ```
 
-5. Run migrations:
+6. Run migrations:
 
 ```bash
 php artisan migrate
 ```
 
-6. Create the python virtual environment:
+7. Create the YouTube Python virtual environment:
 
 ```bash
 python -m venv python/venv
 ```
 
-7. Activate the virtual environment.
+8. Activate the virtual environment:
 
 Windows:
 
@@ -119,23 +137,27 @@ Linux/macOS:
 source python/venv/bin/activate
 ```
 
-8. Install python dependencies:
+9. Install Python dependencies:
 
 ```bash
 pip install -r python/requirements.txt
 ```
 
-9. Keep a Laravel queue worker running:
+10. Keep a Laravel queue worker running for channel synchronization, video fetching, feed builds, and channel deletion:
 
 ```bash
 php artisan queue:work
 ```
 
-10. Run the scheduler for automatic maintenance and yt-dlp updates:
+11. Keep the Laravel scheduler running for automatic channel maintenance and yt-dlp updates:
 
 ```bash
 php artisan schedule:work
 ```
+
+**After startup**
+
+- YT-Channel RSS is available at the site address configured in step 2.
 
 ## Recovery and Maintenance
 

@@ -169,11 +169,15 @@ Laravel remains the application boundary. Python is invoked as a subprocess for 
 
 ### Docker Startup
 
+`compose.yaml` is the local source-build runtime definition. It builds the application and web server images from the checked-out repository using `docker/app.dockerfile` and `docker/web.dockerfile`, and uses `youtube-rss` as the default Compose project name.
+
 Before MySQL starts, `secrets-init` runs `docker/init-secrets.php` to save `APP_KEY`, `DB_PASSWORD`, and a complete `laravel.env` in the `secrets` volume.
 
 The app, queue, and scheduler mount this volume read-only. Their `.env` symlink points to `laravel.env`, so Laravel loads configuration normally. MySQL and optional phpMyAdmin mount only `db_password` through `volume.subpath` and read it through their `_FILE` environment variables.
 
-The test services use the same flow with a separate `secrets_test` volume. For generation and overrides, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
+After MySQL becomes healthy, the app entrypoint runs `php artisan migrate` and starts PHP-FPM. The queue and scheduler then run `php artisan queue:work` and `php artisan schedule:work`; Nginx forwards PHP requests to the app container and serves `/storage/*` from the persistent application storage volume.
+
+The test services use the same secret initialization flow with a separate `secrets_test` volume and stay behind the Compose `test` profile. For generation and overrides, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
 
 ### Routes and Controllers
 
