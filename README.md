@@ -1,8 +1,8 @@
 <h2 align="center">YT-Channel RSS</h2>
 
-Laravel application that creates per-channel RSS feeds from YouTube using [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+YT-Channel RSS is a self-hosted Laravel application that creates per-channel RSS feeds from YouTube using [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
-Recommended use case: creating RSS feed for [FreshRSS](https://github.com/FreshRSS/FreshRSS) with [Youlag](https://github.com/civilblur/youlag) extension.
+Recommended use case: creating RSS feeds for [FreshRSS](https://github.com/FreshRSS/FreshRSS) with the [Youlag](https://github.com/civilblur/youlag) extension.
 
 ## Features
 
@@ -39,7 +39,8 @@ docker compose --env-file docker/.env.docker up --build -d
 
 Manual installation is tested with WAMP on Windows. Follow the [manual installation guide](docs/CONFIGURATION.md#local--manual-setup) for requirements and setup instructions.
 
-## Running tests
+## Running Tests
+
 Create `.env.testing` from `.env.testing.example`, set test DB credentials, then run:
 
 ```bash
@@ -52,26 +53,16 @@ To run the test suite inside Docker with a dedicated test database:
 docker compose --env-file docker/.env.docker --profile test run --rm --build tests
 ```
 
-### Python
+See [Testing](docs/TESTING.md) for Python tests, network tests, focused test commands, and test setup details.
 
-Install Python dev dependencies:
-
-```bash
-pip install -r python/requirements-dev.txt
-```
-
-Run Python tests:
-```bash
-pytest
-```
-
-## Additional docs
+## Documentation
 
 - [Configuration](docs/CONFIGURATION.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Testing](docs/TESTING.md)
 
 ## Contributing
+
 Contributions are very welcome.
 
 ## License
@@ -79,6 +70,7 @@ Contributions are very welcome.
 Distributed under the terms of the [MIT License](LICENSE), _YT-Channel RSS_ is free and open-source software.
 
 ## Issues
+
 If you encounter any problems, please [file an issue](https://github.com/Arednel/YT-Channel-RSS/issues) along with a detailed description.
 
 ## Acknowledgements
