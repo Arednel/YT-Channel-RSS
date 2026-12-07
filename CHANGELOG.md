@@ -8,13 +8,19 @@ All notable changes to this project are documented in this file.
 
 * Added GitHub Actions workflows to automatically run Laravel and Python tests on push and pull requests.
 * Added a contributor guide.
+* Docker images are now published on GHCR, with one-command installation via Docker Compose.
 
 ### Changed
 
 * Docker installations now have Laravel debug mode disabled by default.
-* Docker now uses `youtube-rss` as the default project name.
+* Docker now uses `yt-channel-rss` as the default project name.
 * Improved README, configuration, architecture, and testing documentation.
 * Replaced persisted raw error strings with semantic error codes translated through `lang/en/errors.php` and `ErrorMessage`, while keeping full diagnostics in logs.
+* Reduced Docker build context by excluding documentation.
+
+### Removed
+
+* Disabled phpMyAdmin in the default Docker setup.
 
 ### Security
 

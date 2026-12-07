@@ -195,15 +195,15 @@ Python retrieves channel lists and video metadata through `yt-dlp`. It runs as a
 
 ### Docker Startup
 
-`compose.yaml` is the local source-build runtime definition. It builds the application and Nginx images from the checked-out repository and uses `youtube-rss` as the Compose project name.
+`compose.yaml` is the published runtime definition. Release automation publishes it as the `ghcr.io/arednel/yt-channel-rss` OCI Compose application, and it references the pre-built application and web images in GHCR. `compose.dev.yaml` is the standalone local source-build definition used to build those images from the checked-out repository.
 
 Before MySQL starts, `secrets-init` runs `docker/init-secrets.php` to save `APP_KEY`, `DB_PASSWORD`, and a complete `laravel.env` in the `secrets` volume.
 
-The app, queue, and scheduler containers mount `secrets` read-only at `/run/youtube-rss-secrets`, and their project `.env` symlink points to `laravel.env`. MySQL (and optional phpMyAdmin) mounts only `db_password` through `volume.subpath` and reads it through `_FILE` environment variables.
+The app, queue, and scheduler containers mount `secrets` read-only at `/run/youtube-rss-secrets`, and their project `.env` symlink points to `laravel.env`. MySQL (and optional phpMyAdmin in `compose.dev.yaml`) mounts only `db_password` through `volume.subpath` and reads it through `_FILE` environment variables.
 
 After MySQL is healthy, `app` runs `docker/docker-app-entrypoint.sh` (`php artisan migrate` followed by PHP-FPM). The `queue` (`php artisan queue:work`) and `scheduler` (`php artisan schedule:work`) containers start once secrets, the database, and the app are ready. Application containers share persistent volumes for `python/yt-dlp_jsons`, `storage/app`, `storage/framework`, and `storage/logs`.
 
-The test services use the same flow with separate `secrets_test` and `dbdata_test` volumes behind the Compose `test` profile. For generation and overrides, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
+The test services use the same flow with separate `secrets_test` and `dbdata_test` volumes behind the Compose `test` profile. For generation, overrides, and upgrades, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
 
 ### Routes and Controllers
 

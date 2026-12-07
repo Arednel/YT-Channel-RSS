@@ -39,7 +39,7 @@ Feature tests use Laravel `RefreshDatabase`, so use a dedicated test database.
 
 ### Docker
 
-Docker tests use `compose.yaml` and:
+Docker tests use the standalone local source-build configuration `compose.dev.yaml` and:
 
 - `docker/.env.testing.docker`
 - MySQL host `database_test`
@@ -159,7 +159,7 @@ php artisan test --filter=YtDlpAutoUpdateManagerTest
 ### Docker Unit + Feature
 
 ```bash
-docker compose --env-file docker/.env.docker --profile test run --rm --build tests
+docker compose --env-file docker/.env.docker -f compose.dev.yaml --profile test run --rm --build tests
 ```
 
 The Docker `tests` service is one-off and does not start during normal application startup.

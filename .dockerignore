@@ -55,3 +55,6 @@ yarn-error.log
 /storage
 /python/venv
 /python/yt-dlp_jsons
+/docs
+/.github
+CONTRIBUTING.md

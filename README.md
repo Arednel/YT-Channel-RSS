@@ -10,22 +10,17 @@ Recommended use case: creating RSS feeds for [FreshRSS](https://github.com/Fresh
 - Keep channel and video metadata updated using yt-dlp, including upcoming/live videos and automatic retry handling.
 - Search, sort, and paginate saved channels, view synchronization status, and copy RSS feed links.
 
-## Quick Start (requires [Git](https://git-scm.com) and [Docker Compose 2.34.0+](https://docs.docker.com/compose))
+## Quick Start (requires [Docker Compose 2.34.0+](https://docs.docker.com/compose))
 
-### 1) Run these commands
+### 1) Run this command
 
 ```bash
-git clone https://github.com/Arednel/YT-Channel-RSS.git
-
-cd YT-Channel-RSS
-
-docker compose --env-file docker/.env.docker up --build -d
+docker compose -f oci://ghcr.io/arednel/yt-channel-rss:latest up -d -y
 ```
 
 ### 2) After startup
 
 - YT-Channel RSS is available at: `http://localhost:8080`
-- Optional phpMyAdmin: `http://localhost:8888` after enabling it in `compose.yaml` (disabled by default).
 
 ## Manual Installation Process
 
@@ -50,7 +45,7 @@ php artisan test
 To run the test suite inside Docker with a dedicated test database:
 
 ```bash
-docker compose --env-file docker/.env.docker --profile test run --rm --build tests
+docker compose --env-file docker/.env.docker -f compose.dev.yaml --profile test run --rm --build tests
 ```
 
 See [Testing](docs/TESTING.md) for Python tests, network tests, focused test commands, and test setup details.

@@ -13,13 +13,15 @@ Docker is the recommended self-hosted setup.
 
 Requires [Docker Engine 26.0+](https://docs.docker.com/engine) and [Docker Compose 2.34.0+](https://docs.docker.com/compose).
 
-#### Local Docker Build
+#### Published Docker Installation
 
-To build the Docker images from the checked-out source, run from the project root:
+Run the latest published release with:
 
 ```bash
-docker compose --env-file docker/.env.docker up --build -d
+docker compose -f oci://ghcr.io/arednel/yt-channel-rss:latest up -d -y
 ```
+
+This fetches the published Compose application and pre-built application/web images from GHCR.
 
 This starts:
 - Laravel/PHP-FPM
@@ -33,33 +35,55 @@ The app container runs migrations during startup.
 **After startup**
 
 - YT-Channel RSS is available at `http://localhost:8080`.
-- Optional phpMyAdmin is disabled/commented out by default. If enabled in `compose.yaml`, it is available at `http://localhost:8888`.
 
-`compose.yaml` is used for local Docker builds from the checked-out source. It builds the application and web server images from `docker/app.dockerfile` and `docker/web.dockerfile`, and reads local Docker settings from `docker/.env.docker`.
+Re-running the same command updates a `latest` installation to the current published Compose application and referenced images.
 
-Docker uses the `youtube-rss` Compose project name by default for its containers, volumes, and other Docker resources.
+#### Local Docker Build
+
+To build the Docker images from the checked-out source, run from the project root:
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml up --build -d
+```
+
+**After startup**
+
+- YT-Channel RSS is available at `http://localhost:8080`.
+- Optional phpMyAdmin is disabled/commented out by default. If enabled in `compose.dev.yaml`, it is available at `http://localhost:8888`.
+
+`compose.dev.yaml` is used for local Docker builds from the checked-out source. It builds the application and web server images from `docker/app.dockerfile` and `docker/web.dockerfile`, and reads local Docker settings from `docker/.env.docker`.
+
+Local builds use the `yt-channel-rss-dev` Compose project name by default, keeping their containers, volumes, and other Docker resources separate from the published `yt-channel-rss` installation.
 
 The test database/services are behind the Compose `test` profile and do not start with the normal application command.
 
 #### Docker Secrets
 
-Leave `APP_KEY` and `DB_PASSWORD` empty in `docker/.env.docker` to generate them automatically on first startup. Docker saves them in the `secrets` volume and reuses them on later starts. Non-empty values in the environment file override and replace the saved values.
+For a published Docker installation, `APP_KEY` and `DB_PASSWORD` are generated automatically on first startup. Docker saves them in the `secrets` volume and reuses them on later starts.
+
+For a local Docker build, leave `APP_KEY` and `DB_PASSWORD` empty in `docker/.env.docker` to use the same automatic generation. Non-empty values in the environment file override and replace the saved values.
 
 Changing `DB_PASSWORD` after first startup does not change an existing MySQL account's password.
 
 ### Run Artisan Commands in Docker
 
-To run an Artisan command inside the running Docker app container:
+For a running published Docker installation, use its project name. The default is `yt-channel-rss`; use `docker compose ls` to check yours.
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan <command>
+docker compose -p yt-channel-rss exec app php artisan <command>
 ```
 
-Examples:
+For a local Docker build:
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan youtube:maintenance
-docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update --queued
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec app php artisan <command>
+```
+
+Examples (using local Docker build):
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec app php artisan youtube:maintenance
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec app php artisan youtube:yt-dlp:update --queued
 ```
 
 ### Local / Manual Setup
@@ -169,10 +193,16 @@ Synchronize eligible channels:
 php artisan youtube:maintenance
 ```
 
-Docker:
+Docker (published):
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan youtube:maintenance
+docker compose -p yt-channel-rss exec app php artisan youtube:maintenance
+```
+
+Docker (local build):
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec app php artisan youtube:maintenance
 ```
 
 Synchronize one channel by local `youtube_channels.id`:
@@ -181,10 +211,16 @@ Synchronize one channel by local `youtube_channels.id`:
 php artisan youtube:maintenance --channel-id=123
 ```
 
-Docker:
+Docker (published):
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan youtube:maintenance --channel-id=123
+docker compose -p yt-channel-rss exec app php artisan youtube:maintenance --channel-id=123
+```
+
+Docker (local build):
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec app php artisan youtube:maintenance --channel-id=123
 ```
 
 Busy channels, active video batches, and channels with an existing sync unique lock are skipped.
@@ -199,10 +235,16 @@ Run an update using the configured automatic-update and interval settings:
 php artisan youtube:yt-dlp:update
 ```
 
-Docker:
+Docker (published):
 
 ```bash
-docker compose --env-file docker/.env.docker exec queue php artisan youtube:yt-dlp:update
+docker compose -p yt-channel-rss exec queue php artisan youtube:yt-dlp:update
+```
+
+Docker (local build):
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec queue php artisan youtube:yt-dlp:update
 ```
 
 Force an update regardless of the automatic-update and interval settings:
@@ -211,10 +253,16 @@ Force an update regardless of the automatic-update and interval settings:
 php artisan youtube:yt-dlp:update --force
 ```
 
-Docker:
+Docker (published):
 
 ```bash
-docker compose --env-file docker/.env.docker exec queue php artisan youtube:yt-dlp:update --force
+docker compose -p yt-channel-rss exec queue php artisan youtube:yt-dlp:update --force
+```
+
+Docker (local build):
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec queue php artisan youtube:yt-dlp:update --force
 ```
 
 Queue the update instead of running it synchronously:
@@ -223,10 +271,16 @@ Queue the update instead of running it synchronously:
 php artisan youtube:yt-dlp:update --queued
 ```
 
-Docker:
+Docker (published):
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update --queued
+docker compose -p yt-channel-rss exec app php artisan youtube:yt-dlp:update --queued
+```
+
+Docker (local build):
+
+```bash
+docker compose --env-file docker/.env.docker -f compose.dev.yaml exec app php artisan youtube:yt-dlp:update --queued
 ```
 
 Use `--force --queued` together to queue an update that bypasses the automatic-update and minimum-interval gates.

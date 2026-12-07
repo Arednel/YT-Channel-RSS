@@ -1,8 +1,6 @@
-name: youtube-rss
+name: yt-channel-rss
 
-x-app-build: &app_build
-  context: .
-  dockerfile: docker/app.dockerfile
+x-app-image: &app_image ghcr.io/arednel/yt-channel-rss-app:${YT_CHANNEL_RSS_VERSION:-latest}
 
 x-app-volumes: &app_volumes
   - yt-dlp_jsons:/var/www/youtube_rss/python/yt-dlp_jsons
@@ -14,27 +12,20 @@ x-app-volumes: &app_volumes
 services:
     # Secrets initialization
     secrets-init:
-        build: *app_build
+        image: *app_image
         working_dir: /var/www/youtube_rss
         entrypoint: []
-        command:
-            - "php"
-            - "docker/init-secrets.php"
-            - "/run/youtube-rss-secrets"
-            - "/var/lib/mysql-existing"
-            - "/run/youtube-rss-env/.env"
+        command: ["php", "docker/init-secrets.php"]
         user: "0:0"
         volumes:
             - secrets:/run/youtube-rss-secrets
             - dbdata:/var/lib/mysql-existing:ro
-            - ./docker/.env.docker:/run/youtube-rss-env/.env:ro
-        env_file: "docker/.env.docker"
         restart: "no"
 
     # Secrets initialization for tests
     secrets-init-test:
         profiles: ["test"]
-        build: *app_build
+        image: *app_image
         working_dir: /var/www/youtube_rss
         entrypoint: []
         command:
@@ -42,18 +33,16 @@ services:
             - "docker/init-secrets.php"
             - "/run/youtube-rss-secrets"
             - "/var/lib/mysql-existing"
-            - "/run/youtube-rss-env/.env"
+            - "/var/www/youtube_rss/docker/.env.testing.docker"
         user: "0:0"
         volumes:
             - secrets_test:/run/youtube-rss-secrets
             - dbdata_test:/var/lib/mysql-existing:ro
-            - ./docker/.env.testing.docker:/run/youtube-rss-env/.env:ro
-        env_file: "docker/.env.testing.docker"
         restart: "no"
 
     # Application
     app:
-        build: *app_build
+        image: *app_image
         entrypoint: ["/usr/local/bin/docker-app-entrypoint.sh"] # Run Laravel migrations after db startup
         working_dir: /var/www/youtube_rss
         volumes: *app_volumes
@@ -68,7 +57,7 @@ services:
             retries: 10
 
     queue:
-        build: *app_build
+        image: *app_image
         working_dir: /var/www/youtube_rss
         command: ["php", "artisan", "queue:work"]
         volumes: *app_volumes
@@ -83,7 +72,7 @@ services:
         restart: unless-stopped
 
     scheduler:
-        build: *app_build
+        image: *app_image
         working_dir: /var/www/youtube_rss
         command: ["php", "artisan", "schedule:work"]
         volumes: *app_volumes
@@ -100,7 +89,7 @@ services:
     # One-off test runner
     tests:
         profiles: ["test"]
-        build: *app_build
+        image: *app_image
         working_dir: /var/www/youtube_rss
         command: ["php", "artisan", "test"]
         volumes:
@@ -113,9 +102,7 @@ services:
 
     # Web Server
     web:
-        build: 
-            context: .
-            dockerfile: docker/web.dockerfile
+        image: ghcr.io/arednel/yt-channel-rss-web:${YT_CHANNEL_RSS_VERSION:-latest}
         working_dir: /var/www/youtube_rss
         volumes:
             - storage_app:/var/www/youtube_rss/storage/app:ro
@@ -140,10 +127,10 @@ services:
             secrets-init:
                 condition: service_completed_successfully
         environment:
-            MYSQL_DATABASE: ${DB_DATABASE}
+            MYSQL_DATABASE: youtube_rss
             MYSQL_ROOT_PASSWORD_FILE: /run/youtube-rss-secrets/db_password
             MYSQL_PASSWORD_FILE: /run/youtube-rss-secrets/db_password
-            MYSQL_USER: ${DB_USERNAME}
+            MYSQL_USER: laravel
         healthcheck:
             test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
             timeout: 20s
@@ -174,29 +161,6 @@ services:
             test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
             timeout: 20s
             retries: 10
-
-    # Database management (phpMyAdmin)
-    # pma:
-    #     image: phpmyadmin:5.2
-    #     environment:
-    #         - PMA_ARBITRARY=1
-    #         - PMA_HOST=${DB_HOST}
-    #         - PMA_USER=${DB_USERNAME}
-    #         - PMA_PASSWORD_FILE=/run/youtube-rss-secrets/db_password
-    #         - PMA_PORT=${DB_PORT}
-    #     volumes:
-    #         - type: volume
-    #           source: secrets
-    #           target: /run/youtube-rss-secrets/db_password
-    #           read_only: true
-    #           volume:
-    #               nocopy: true
-    #               subpath: db_password
-    #     depends_on:
-    #         database:
-    #             condition: service_healthy
-    #     ports:
-    #         - 8888:80
 
 
 volumes:
