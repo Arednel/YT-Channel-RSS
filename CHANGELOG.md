@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-07
+
+*Docker Deployment & Security Improvements*
+
 ### Added
 
 * Added GitHub Actions workflows to automatically run Laravel and Python tests on push and pull requests.
