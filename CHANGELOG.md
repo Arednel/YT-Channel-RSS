@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file.
 ### Added
 
 * Added GitHub Actions workflows to automatically run Laravel and Python tests on push and pull requests.
+* Added a contributor guide.
 
 ### Changed
 

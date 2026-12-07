@@ -64,6 +64,7 @@ See [Testing](docs/TESTING.md) for Python tests, network tests, focused test com
 ## Contributing
 
 Contributions are very welcome.
+To learn more, see the [Contributor Guide](CONTRIBUTING.md).
 
 ## License
 
