@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\UpdateYtDlpJob;
+use App\Support\Localization\ErrorMessage;
 use Illuminate\Console\Command;
 
 class YoutubeYtDlpUpdateCommand extends Command
@@ -35,11 +36,11 @@ class YoutubeYtDlpUpdateCommand extends Command
 
             return self::SUCCESS;
         } catch (\Throwable $exception) {
-            $this->error('yt-dlp update failed: ' . $exception->getMessage());
+            $message = ErrorMessage::display($exception->getMessage());
+            $this->error($message !== null && $message !== '' ? $message : __('errors.youtube.yt_dlp.update_failed'));
             $this->line('See storage/logs/yt-dlp-update.log for details.');
 
             return self::FAILURE;
         }
     }
 }
-

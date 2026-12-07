@@ -238,6 +238,11 @@ The Docker `tests` service is one-off and does not start during normal applicati
 `tests/Unit/Docker/DockerRuntimeEnvironmentTest.php`
 - Covers the generated Laravel environment, passwords with special characters, and missing environment files.
 
+#### Localization
+
+`tests/Unit/Localization/ErrorLocalizationTest.php`
+- Covers `lang/en/errors.php` catalog resolution, `ErrorMessage::display()` verbatim fallback, and `YoutubeChannel::displayLastError()`.
+
 #### Logging
 
 `tests/Unit/Logging/LoggingConfigurationTest.php`

@@ -4,6 +4,7 @@ namespace Tests\Feature\Youtube;
 
 use App\Actions\Youtube\RunYoutubeChannelSyncAction;
 use App\Enums\YoutubeChannelStatus;
+use App\Exceptions\YoutubeException;
 use App\Jobs\BuildYoutubeFeedJob;
 use App\Models\YoutubeChannel;
 use App\Models\YoutubeVideo;
@@ -218,7 +219,13 @@ class BuildYoutubeFeedJobTest extends TestCase
 
         $channel->refresh();
         $this->assertTrue($channel->hasStatus(YoutubeChannelStatus::FeedFailed));
-        $this->assertSame('Feed build failed: feed write failed', $channel->last_error);
+        $this->assertSame('youtube.feed.build_failed', $channel->last_error);
+        $this->assertSame(__('errors.youtube.feed.build_failed'), $channel->displayLastError());
+
+        $job->failed(new YoutubeException('youtube.feed.write_failed'));
+        $channel->refresh();
+        $this->assertSame('youtube.feed.write_failed', $channel->last_error);
+        $this->assertSame(__('errors.youtube.feed.write_failed'), $channel->displayLastError());
     }
 
     /**

@@ -2,11 +2,13 @@
 
 namespace App\Support;
 
+use App\Exceptions\YoutubeException;
 use App\Models\YoutubeChannel;
 use App\Models\YoutubeVideo;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class YoutubeFeedXmlBuilder
@@ -43,7 +45,13 @@ class YoutubeFeedXmlBuilder
         try {
             $writer = new \XMLWriter;
             if (! $writer->openUri($temporaryPath)) {
-                throw new \RuntimeException('Unable to open feed file for writing: ' . $temporaryPath);
+                Log::channel('youtube')->error('Unable to open feed file for writing.', [
+                    'channel_id' => $channel->id,
+                    'youtube_id' => $channel->youtube_id,
+                    'path' => $temporaryPath,
+                ]);
+
+                throw new YoutubeException('youtube.feed.write_failed');
             }
 
             $writer->setIndent(true);

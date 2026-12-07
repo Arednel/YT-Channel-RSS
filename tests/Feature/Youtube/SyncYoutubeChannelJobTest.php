@@ -3,6 +3,7 @@
 namespace Tests\Feature\Youtube;
 
 use App\Enums\YoutubeChannelStatus;
+use App\Exceptions\YoutubeException;
 use App\Jobs\DispatchYoutubeVideoSyncPhaseJob;
 use App\Jobs\FetchYoutubeChannelInfoAndVideoListJob;
 use App\Jobs\SyncYoutubeChannelJob;
@@ -50,11 +51,12 @@ class SyncYoutubeChannelJobTest extends TestCase
         (new SyncYoutubeChannelJob($channel->id))->handle();
 
         $this->assertIsCallable($catchCallback);
-        $catchCallback(new \RuntimeException('chain fetch failure'));
+        $catchCallback(new YoutubeException('youtube.channel.fetch_failed'));
 
         $channel->refresh();
         $this->assertTrue($channel->hasStatus(YoutubeChannelStatus::Failed));
-        $this->assertSame('chain fetch failure', $channel->last_error);
+        $this->assertSame('youtube.channel.fetch_failed', $channel->last_error);
+        $this->assertSame(__('errors.youtube.channel.fetch_failed'), $channel->displayLastError());
         $this->assertNull($channel->active_video_batch_id);
     }
 
@@ -73,7 +75,8 @@ class SyncYoutubeChannelJobTest extends TestCase
 
         $channel->refresh();
         $this->assertTrue($channel->hasStatus(YoutubeChannelStatus::Failed));
-        $this->assertSame('sync dispatch failure', $channel->last_error);
+        $this->assertSame('youtube.channel.sync_failed', $channel->last_error);
+        $this->assertSame(__('errors.youtube.channel.sync_failed'), $channel->displayLastError());
         $this->assertNull($channel->active_video_batch_id);
     }
 }

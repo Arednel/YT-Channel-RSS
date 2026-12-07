@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Exceptions\YoutubeException;
 use App\Jobs\Middleware\PreventOverlappingYoutubeChannel;
 use App\Models\YoutubeChannel;
 use App\Support\YoutubeBatchManager;
@@ -20,8 +21,7 @@ class DeleteYoutubeChannelJob implements ShouldQueue
 
     public function __construct(
         public int $channelId
-    ) {
-    }
+    ) {}
 
     /**
      * @return array<int, object>
@@ -71,11 +71,15 @@ class DeleteYoutubeChannelJob implements ShouldQueue
             return;
         }
 
-        $channel->markFailed($exception->getMessage());
+        $errorCode = $exception instanceof YoutubeException
+            ? $exception->getMessage()
+            : 'youtube.delete.failed';
+        $channel->markFailed($errorCode);
 
         Log::channel('youtube')->error('YouTube channel delete failed.', [
             'channel_id' => $channel->id,
             'youtube_id' => $channel->youtube_id,
+            'error_code' => $errorCode,
             'error' => $exception->getMessage(),
         ]);
     }

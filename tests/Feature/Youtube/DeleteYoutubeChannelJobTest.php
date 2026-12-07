@@ -76,6 +76,7 @@ class DeleteYoutubeChannelJobTest extends TestCase
 
         $channel->refresh();
         $this->assertTrue($channel->hasStatus(YoutubeChannelStatus::Failed));
-        $this->assertSame('delete failed', $channel->last_error);
+        $this->assertSame('youtube.delete.failed', $channel->last_error);
+        $this->assertSame(__('errors.youtube.delete.failed'), $channel->displayLastError());
     }
 }

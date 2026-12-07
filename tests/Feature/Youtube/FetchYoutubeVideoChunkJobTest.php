@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Youtube;
 
+use App\Exceptions\YoutubeException;
 use App\Jobs\FetchYoutubeVideoChunkJob;
 use App\Models\YoutubeChannel;
 use App\Models\YoutubeVideo;
@@ -296,5 +297,60 @@ class FetchYoutubeVideoChunkJobTest extends TestCase
         );
 
         $job->failed(new \RuntimeException('chunk job failed'));
+    }
+
+    public function test_it_throws_semantic_error_codes_for_chunk_process_failures(): void
+    {
+        config()->set('youtube.video_rate_limit_max_retries', 1);
+
+        $channel = YoutubeChannel::factory()
+            ->idle()
+            ->forYoutubeId('@chunk-error-codes-' . uniqid())
+            ->create();
+
+        $baseDirectory = base_path('python/yt-dlp_jsons/' . $channel->youtube_id);
+        $sourceFile = 'video_id_chunks/chunk_00001.jsonl';
+        $sourcePath = $baseDirectory . '/' . $sourceFile;
+
+        File::ensureDirectoryExists(dirname($sourcePath));
+        File::put($sourcePath, json_encode(['id' => 'error-video-001'], JSON_THROW_ON_ERROR) . PHP_EOL);
+
+        Process::fake([
+            '*' => Process::sequence()
+                ->push(Process::result('', '', 30))
+                ->push(Process::result('', 'HTTP Error 429: Too Many Requests', 1))
+                ->push(Process::result('', 'unexpected extractor error', 1))
+                ->push(Process::result('', '', 29)),
+        ]);
+        Process::preventStrayProcesses();
+
+        try {
+            $cases = [
+                [0, 'youtube.video.partial_failure'],
+                [0, 'youtube.video.rate_limited'],
+                [0, 'youtube.video.fetch_failed'],
+                [1, 'youtube.video.rate_limit_exceeded'],
+            ];
+
+            foreach ($cases as [$retryAttempt, $expectedCode]) {
+                $job = new FetchYoutubeVideoChunkJob(
+                    channelId: $channel->id,
+                    youtubeId: $channel->youtube_id,
+                    chunkIndex: 0,
+                    chunkSize: 1,
+                    sourceFile: $sourceFile,
+                    rateLimitRetryAttempt: $retryAttempt,
+                );
+
+                try {
+                    $job->handle(app(YtDlpAutoUpdateManager::class));
+                    $this->fail("Expected {$expectedCode} exception to be thrown.");
+                } catch (YoutubeException $exception) {
+                    $this->assertSame($expectedCode, $exception->getMessage());
+                }
+            }
+        } finally {
+            File::deleteDirectory($baseDirectory);
+        }
     }
 }

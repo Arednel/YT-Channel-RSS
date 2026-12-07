@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Exceptions\YoutubeException;
 use App\Jobs\Middleware\RateLimitYoutubeVideoChunk;
 use App\Jobs\Middleware\SkipIfYoutubeBatchCancelled;
 use App\Logging\WeeklyRotatingFileHandler;
@@ -74,7 +75,7 @@ class FetchYoutubeVideoChunkJob implements ShouldQueue
                 'source' => $sourceFile,
             ]);
 
-            throw new \RuntimeException($message . ' Chunk source: ' . $sourceFile);
+            throw new YoutubeException('youtube.video.source_chunk_missing');
         }
 
         $pythonLogFile = (string) config('logging.channels.python.path', storage_path('logs/python.log'));
@@ -120,12 +121,24 @@ class FetchYoutubeVideoChunkJob implements ShouldQueue
         }
 
         if ($processResult->exitCode() === self::PARTIAL_FAILURE_EXIT_CODE) {
-            throw new \RuntimeException('yt-dlp video chunk fetch had one or more hard failures.');
+            throw new YoutubeException('youtube.video.partial_failure');
         }
 
         if ($processResult->failed()) {
             $errorOutput = trim($processResult->errorOutput()) ?: trim($processResult->output());
-            throw new \RuntimeException($errorOutput ?: 'yt-dlp video chunk fetch failed.');
+            Log::channel('youtube')->error('yt-dlp video chunk fetch failed.', [
+                'channel_id' => $this->channelId,
+                'youtube_id' => $this->youtubeId,
+                'chunk_number' => $this->chunkIndex + 1,
+                'exit_code' => $processResult->exitCode(),
+                'error' => $errorOutput,
+            ]);
+
+            $errorCode = YtDlpAutoUpdateManager::isRateLimitMessage($errorOutput)
+                ? 'youtube.video.rate_limited'
+                : 'youtube.video.fetch_failed';
+
+            throw new YoutubeException($errorCode);
         }
 
         if (! File::exists($chunkJsonlPath)) {
@@ -135,7 +148,7 @@ class FetchYoutubeVideoChunkJob implements ShouldQueue
                 'expected_output' => $chunkJsonlPath,
             ]);
 
-            throw new \RuntimeException($message . ' Expected output: ' . $chunkJsonlPath);
+            throw new YoutubeException('youtube.video.output_chunk_missing');
         }
 
         $rows = [];
@@ -261,7 +274,7 @@ class FetchYoutubeVideoChunkJob implements ShouldQueue
                 'current_threads' => $currentThreads,
             ]);
 
-            throw new \RuntimeException('yt-dlp video chunk fetch exceeded rate-limit retries.');
+            throw new YoutubeException('youtube.video.rate_limit_exceeded');
         }
 
         Log::channel('youtube')->warning('Rate limit detected for chunk, re-dispatching with lower/equal threads.', [

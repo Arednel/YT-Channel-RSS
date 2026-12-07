@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\Youtube\RunYoutubeChannelSyncAction;
+use App\Exceptions\YoutubeException;
 use App\Jobs\Middleware\PreventOverlappingYoutubeFeedBuild;
 use App\Models\YoutubeChannel;
 use App\Support\YoutubeFeedXmlBuilder;
@@ -19,8 +20,7 @@ class BuildYoutubeFeedJob implements ShouldQueue
 
     public function __construct(
         public int $channelId
-    ) {
-    }
+    ) {}
 
     /**
      * @return array<int, object>
@@ -35,8 +35,7 @@ class BuildYoutubeFeedJob implements ShouldQueue
     public function handle(
         YoutubeFeedXmlBuilder $builder,
         RunYoutubeChannelSyncAction $runYoutubeChannelSync
-    ): void
-    {
+    ): void {
         $channel = YoutubeChannel::query()->find($this->channelId);
         if ($channel === null) {
             return;
@@ -85,11 +84,15 @@ class BuildYoutubeFeedJob implements ShouldQueue
             return;
         }
 
-        $channel->markFeedFailed('Feed build failed: ' . $exception->getMessage());
+        $errorCode = $exception instanceof YoutubeException
+            ? $exception->getMessage()
+            : 'youtube.feed.build_failed';
+        $channel->markFeedFailed($errorCode);
 
         Log::channel('youtube')->error('XML feed build failed.', [
             'channel_id' => $channel->id,
             'youtube_id' => $channel->youtube_id,
+            'error_code' => $errorCode,
             'error' => $exception->getMessage(),
         ]);
     }

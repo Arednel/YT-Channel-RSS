@@ -255,7 +255,7 @@ Queue middleware (`app/Jobs/Middleware`):
 
 `AppServiceProvider` defines the `youtube-sync` and `youtube-video-chunk` rate limiters. Setting either limit to `0` or lower disables it with `Limit::none()`.
 
-Channel, batch, and process support (`app/Support` and `app/Support/Youtube`):
+Channel, batch, localization, and process support (`app/Support`, `app/Support/Youtube`, and `app/Support/Localization`):
 - `YoutubeChannelReference`
 - `ChannelFetchRunner`
 - `VideoChunkPlanner`
@@ -263,6 +263,7 @@ Channel, batch, and process support (`app/Support` and `app/Support/Youtube`):
 - `YtDlpAutoUpdateManager`
 - `PythonBinaryResolver`
 - `YoutubeFeedXmlBuilder`
+- `ErrorMessage`
 
 Python scripts (`python/yt-dlp`):
 - `channel_fetch.py`
@@ -272,7 +273,7 @@ Python scripts (`python/yt-dlp`):
 - `lib/video_detail.py`
 - `lib/weekly_logging.py`
 
-`YoutubeChannelStatus` defines status values, busy states, and copy-link eligibility. `YoutubeChannel` owns persisted state-transition helpers so synchronization and deletion code update status and progress fields consistently.
+`YoutubeChannelStatus` defines status values, busy states, and copy-link eligibility. `YoutubeException` carries semantic `errors.*` codes for expected YouTube workflow failures so queue failure handlers can distinguish them from unexpected system exceptions. `YoutubeChannel` owns persisted state-transition helpers so synchronization and deletion code update status and progress fields consistently.
 
 ## Data Model
 
@@ -285,7 +286,7 @@ Python scripts (`python/yt-dlp`):
 - `status` (cast through `YoutubeChannelStatus`)
 - `last_sync_at`
 - `last_video_id`
-- `last_error`
+- `last_error` - semantic error code resolved through `lang/{locale}/errors.php` via `ErrorMessage::display()` (`YoutubeChannel::displayLastError()`), falling back verbatim for legacy or unknown text
 - `active_video_batch_id`
 - `video_fetch_progress_current`
 - `video_fetch_progress_total`

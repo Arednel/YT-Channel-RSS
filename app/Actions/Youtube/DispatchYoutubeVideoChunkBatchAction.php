@@ -2,6 +2,7 @@
 
 namespace App\Actions\Youtube;
 
+use App\Exceptions\YoutubeException;
 use App\Models\YoutubeChannel;
 use App\Support\Youtube\VideoChunkPlan;
 use Illuminate\Bus\Batch;
@@ -20,7 +21,7 @@ class DispatchYoutubeVideoChunkBatchAction
         return DB::transaction(function () use ($channel, $channelId, $jobs, $lastVideoId, $queuedVideoCount): Batch {
             $freshChannel = YoutubeChannel::query()->find($channelId);
             if ($freshChannel === null) {
-                throw new \RuntimeException('Channel deleted during sync dispatch.');
+                throw new YoutubeException('youtube.channel.deleted_during_sync');
             }
 
             $freshChannel->markFetchingVideos($lastVideoId, $queuedVideoCount);

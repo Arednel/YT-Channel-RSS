@@ -36,6 +36,9 @@ class YtDlpAutoUpdateManagerTest extends TestCase
 
         $manager->recordFailure(YtDlpAutoUpdateManager::VIDEO_UPDATE_JOB, 'HTTP Error 429');
         $manager->recordFailure(YtDlpAutoUpdateManager::VIDEO_UPDATE_JOB, 'too many requests');
+        $manager->recordFailure(YtDlpAutoUpdateManager::VIDEO_UPDATE_JOB, 'youtube.video.rate_limited');
+        $manager->recordFailure(YtDlpAutoUpdateManager::VIDEO_UPDATE_JOB, 'youtube.video.rate_limit_exceeded');
+        $manager->recordFailure(YtDlpAutoUpdateManager::VIDEO_UPDATE_JOB, 'youtube.channel.rate_limited');
         Queue::assertPushedTimes(UpdateYtDlpJob::class, 1);
     }
 }

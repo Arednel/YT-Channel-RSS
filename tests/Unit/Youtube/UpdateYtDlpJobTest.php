@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Youtube;
 
+use App\Exceptions\YoutubeException;
 use App\Jobs\UpdateYtDlpJob;
 use App\Support\PythonBinaryResolver;
 use Illuminate\Process\PendingProcess;
@@ -51,6 +52,41 @@ class UpdateYtDlpJobTest extends TestCase
             });
 
             $this->assertNotNull(Cache::get('youtube:yt-dlp:last-successful-update-at'));
+        } finally {
+            if ($createdVenv) {
+                File::deleteDirectory($venvDirectory);
+            }
+        }
+    }
+
+    public function test_it_throws_semantic_error_code_when_pip_upgrade_fails(): void
+    {
+        Cache::flush();
+        config()->set('youtube.yt_dlp_auto_update_enabled', true);
+        config()->set('youtube.yt_dlp_update_min_interval_hours', 0);
+
+        $createdVenv = false;
+        $venvDirectory = base_path('python/venv');
+        $stubPython = $venvDirectory . '/bin/python';
+
+        if (PythonBinaryResolver::resolveVenv() === null) {
+            File::ensureDirectoryExists(dirname($stubPython));
+            File::put($stubPython, '');
+            $createdVenv = true;
+        }
+
+        Process::fake([
+            '*' => Process::sequence()
+                ->push(Process::result(output: '2026.03.17'))
+                ->push(Process::result(errorOutput: 'PermissionError: denied', exitCode: 1)),
+        ]);
+        Process::preventStrayProcesses();
+
+        try {
+            $this->expectException(YoutubeException::class);
+            $this->expectExceptionMessage('youtube.yt_dlp.update_failed');
+
+            (new UpdateYtDlpJob('manual-command', false))->handle();
         } finally {
             if ($createdVenv) {
                 File::deleteDirectory($venvDirectory);

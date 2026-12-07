@@ -74,7 +74,8 @@ class FinalizeYoutubeVideoChunkBatchActionTest extends TestCase
         $channel->refresh();
         $this->assertNull($channel->active_video_batch_id);
         $this->assertTrue($channel->hasStatus(YoutubeChannelStatus::Failed));
-        $this->assertSame('One or more video chunks failed after retries.', $channel->last_error);
+        $this->assertSame('youtube.video.batch_failed', $channel->last_error);
+        $this->assertSame(__('errors.youtube.video.batch_failed'), $channel->displayLastError());
         Queue::assertNotPushed(BuildYoutubeFeedJob::class);
     }
 }

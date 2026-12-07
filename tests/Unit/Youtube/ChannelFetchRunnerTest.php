@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Youtube;
 
+use App\Exceptions\YoutubeException;
 use App\Models\YoutubeChannel;
 use App\Support\Youtube\ChannelFetchRunner;
 use Illuminate\Process\PendingProcess;
@@ -30,6 +31,39 @@ class ChannelFetchRunnerTest extends TestCase
                     && is_array($process->command)
                     && in_array(base_path('python/yt-dlp/channel_fetch.py'), $process->command, true);
             });
+        } finally {
+            File::deleteDirectory($outputDirectory);
+        }
+    }
+
+    public function test_it_throws_semantic_error_codes_when_channel_fetch_process_fails(): void
+    {
+        $channel = new YoutubeChannel([
+            'youtube_id' => '@fetch-fail-' . uniqid(),
+        ]);
+        $outputDirectory = base_path('python/yt-dlp_jsons/' . $channel->youtube_id);
+
+        Process::fake([
+            '*' => Process::sequence()
+                ->push(Process::result(errorOutput: 'ERROR: HTTP Error 429: Too Many Requests', exitCode: 1))
+                ->push(Process::result(errorOutput: 'ERROR: Unable to extract uploader id', exitCode: 1)),
+        ]);
+        Process::preventStrayProcesses();
+
+        try {
+            try {
+                app(ChannelFetchRunner::class)->run($channel);
+                $this->fail('Expected rate-limit failure to throw.');
+            } catch (YoutubeException $exception) {
+                $this->assertSame('youtube.channel.rate_limited', $exception->getMessage());
+            }
+
+            try {
+                app(ChannelFetchRunner::class)->run($channel);
+                $this->fail('Expected generic fetch failure to throw.');
+            } catch (YoutubeException $exception) {
+                $this->assertSame('youtube.channel.fetch_failed', $exception->getMessage());
+            }
         } finally {
             File::deleteDirectory($outputDirectory);
         }

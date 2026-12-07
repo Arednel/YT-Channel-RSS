@@ -20,7 +20,7 @@ class YoutubeChannelController
         $relativePath = 'feeds/' . $youtubeChannel->youtube_id . '.xml';
 
         if (! $disk->exists($relativePath)) {
-            abort(404, 'Feed XML not found. Sync the channel first.');
+            abort(404, __('errors.youtube.feed.not_found'));
         }
 
         $response = response()->file($disk->path($relativePath), [

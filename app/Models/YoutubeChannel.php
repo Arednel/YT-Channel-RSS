@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\YoutubeChannelStatus;
+use App\Support\Localization\ErrorMessage;
 use App\Support\Youtube\YoutubeChannelReference;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -77,6 +78,11 @@ class YoutubeChannel extends Model
     public function canCopyRssLink(): bool
     {
         return $this->resolvedStatus()?->canCopyRssLink() ?? false;
+    }
+
+    public function displayLastError(): ?string
+    {
+        return ErrorMessage::display($this->last_error);
     }
 
     public function setActiveVideoBatchId(?string $batchId): void

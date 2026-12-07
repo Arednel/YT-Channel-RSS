@@ -10,6 +10,13 @@ class YtDlpAutoUpdateManager
     public const CHANNEL_UPDATE_JOB = 'channel_update';
     public const VIDEO_UPDATE_JOB = 'video_update';
 
+    /** @var list<string> */
+    private const RATE_LIMIT_ERROR_CODES = [
+        'youtube.channel.rate_limited',
+        'youtube.video.rate_limited',
+        'youtube.video.rate_limit_exceeded',
+    ];
+
     public function recordSuccess(string $jobType): void
     {
         if (! $this->isEnabled()) {
@@ -25,7 +32,7 @@ class YtDlpAutoUpdateManager
             return;
         }
 
-        if ($this->isRateLimitError($message)) {
+        if (self::isRateLimitMessage($message)) {
             Cache::forget($this->failureCountKey($jobType));
             return;
         }
@@ -53,8 +60,12 @@ class YtDlpAutoUpdateManager
         return (bool) config('youtube.yt_dlp_auto_update_enabled', true);
     }
 
-    private function isRateLimitError(string $message): bool
+    public static function isRateLimitMessage(string $message): bool
     {
+        if (in_array(trim($message), self::RATE_LIMIT_ERROR_CODES, true)) {
+            return true;
+        }
+
         $lower = strtolower($message);
 
         return str_contains($lower, 'rate limit')

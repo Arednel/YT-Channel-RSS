@@ -13,6 +13,7 @@ All notable changes to this project are documented in this file.
 * Docker installations now have Laravel debug mode disabled by default.
 * Docker now uses `youtube-rss` as the default project name.
 * Improved README, configuration, architecture, and testing documentation.
+* Replaced persisted raw error strings with semantic error codes translated through `lang/en/errors.php` and `ErrorMessage`, while keeping full diagnostics in logs.
 
 ### Security
 

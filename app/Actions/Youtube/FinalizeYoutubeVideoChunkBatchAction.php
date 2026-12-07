@@ -35,7 +35,7 @@ class FinalizeYoutubeVideoChunkBatchAction
             }
 
             if ($batch->failedJobs > 0) {
-                $freshChannel->markFailed('One or more video chunks failed after retries.');
+                $freshChannel->markFailed('youtube.video.batch_failed');
 
                 return false;
             }

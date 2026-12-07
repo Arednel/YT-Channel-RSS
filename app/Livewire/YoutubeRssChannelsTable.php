@@ -24,8 +24,6 @@ class YoutubeRssChannelsTable extends Component
     /** @var list<string> */
     private const SORTABLE_COLUMNS = ['id', 'channel', 'link', 'rss_link', 'last_updated', 'status'];
 
-    private const CHANNEL_URL_MESSAGE = 'Use a YouTube channel link like https://youtube.com/@channel or https://youtube.com/channel/UC...';
-
     private YoutubeBatchManager $youtubeBatchManager;
 
     #[Modelable]
@@ -80,10 +78,12 @@ class YoutubeRssChannelsTable extends Component
      */
     protected function messages(): array
     {
+        $invalidUrlMessage = __('errors.youtube.channel.invalid_url');
+
         return [
-            'channelUrl.url' => self::CHANNEL_URL_MESSAGE,
-            'channelUrl.starts_with' => self::CHANNEL_URL_MESSAGE,
-            'channelUrl.regex' => self::CHANNEL_URL_MESSAGE,
+            'channelUrl.url' => $invalidUrlMessage,
+            'channelUrl.starts_with' => $invalidUrlMessage,
+            'channelUrl.regex' => $invalidUrlMessage,
         ];
     }
 
@@ -216,7 +216,7 @@ class YoutubeRssChannelsTable extends Component
 
         $youtubeReference = YoutubeChannelReference::normalizeInput($this->channelUrl);
         if ($youtubeReference === null) {
-            $this->addError('channelUrl', self::CHANNEL_URL_MESSAGE);
+            $this->addError('channelUrl', __('errors.youtube.channel.invalid_url'));
 
             return;
         }
@@ -224,7 +224,7 @@ class YoutubeRssChannelsTable extends Component
         $youtubeId = $youtubeReference['youtube_id'];
         $youtubeChannelId = $youtubeReference['youtube_channel_id'];
         if (YoutubeChannel::query()->matchingReference($youtubeId, $youtubeChannelId)->exists()) {
-            $this->addError('channelUrl', 'This channel is already added.');
+            $this->addError('channelUrl', __('errors.youtube.channel.duplicate'));
 
             return;
         }
@@ -277,8 +277,8 @@ class YoutubeRssChannelsTable extends Component
 
         if (! $channel->canCopyRssLink()) {
             $this->rssLinkErrors[$channel->id] = $channel->isBusy()
-                ? 'RSS is being created/updated right now. Please wait until status is idle.'
-                : 'RSS link can be copied only when status is idle.';
+                ? __('errors.youtube.feed.copy_busy')
+                : __('errors.youtube.feed.copy_requires_idle');
             unset($this->rssLinkSuccesses[$channel->id], $this->rssLinkSuccessExpiresAt[$channel->id]);
 
             return;
@@ -363,11 +363,11 @@ class YoutubeRssChannelsTable extends Component
             return;
         }
 
-        $like = '%'.$search.'%';
+        $like = '%' . $search . '%';
         // Allow matching pasted YouTube URLs and local feed URLs against stored ids.
         $youtubeNeedle = preg_replace('#^https?://(www\.)?youtube\.com/#i', '', $search) ?? $search;
         $feedNeedle = preg_replace(
-            '#^'.preg_quote(rtrim((string) config('app.url'), '/').'/feeds/', '#').'(.+?)(?:\.xml)?$#i',
+            '#^' . preg_quote(rtrim((string) config('app.url'), '/') . '/feeds/', '#') . '(.+?)(?:\.xml)?$#i',
             '$1',
             $search
         ) ?? $search;
@@ -381,13 +381,13 @@ class YoutubeRssChannelsTable extends Component
                 ->orWhere('updated_at', 'like', $like);
 
             if ($youtubeNeedle !== '') {
-                $searchQuery->orWhere('youtube_id', 'like', '%'.$youtubeNeedle.'%')
-                    ->orWhere('youtube_channel_id', 'like', '%'.$youtubeNeedle.'%');
+                $searchQuery->orWhere('youtube_id', 'like', '%' . $youtubeNeedle . '%')
+                    ->orWhere('youtube_channel_id', 'like', '%' . $youtubeNeedle . '%');
             }
 
             if ($feedNeedle !== '') {
-                $searchQuery->orWhere('youtube_id', 'like', '%'.$feedNeedle.'%')
-                    ->orWhere('youtube_channel_id', 'like', '%'.$feedNeedle.'%');
+                $searchQuery->orWhere('youtube_id', 'like', '%' . $feedNeedle . '%')
+                    ->orWhere('youtube_channel_id', 'like', '%' . $feedNeedle . '%');
             }
         });
     }

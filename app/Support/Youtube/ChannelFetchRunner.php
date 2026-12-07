@@ -2,10 +2,12 @@
 
 namespace App\Support\Youtube;
 
+use App\Exceptions\YoutubeException;
 use App\Logging\WeeklyRotatingFileHandler;
 use App\Models\YoutubeChannel;
 use App\Support\PythonBinaryResolver;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 
 class ChannelFetchRunner
@@ -43,7 +45,18 @@ class ChannelFetchRunner
 
         if ($processResult->failed()) {
             $errorOutput = trim($processResult->errorOutput()) ?: trim($processResult->output());
-            throw new \RuntimeException($errorOutput ?: 'yt-dlp channel fetch failed.');
+            Log::channel('youtube')->error('yt-dlp channel fetch failed.', [
+                'channel_id' => $channel->id,
+                'youtube_id' => $channel->youtube_id,
+                'exit_code' => $processResult->exitCode(),
+                'error' => $errorOutput,
+            ]);
+
+            $errorCode = YtDlpAutoUpdateManager::isRateLimitMessage($errorOutput)
+                ? 'youtube.channel.rate_limited'
+                : 'youtube.channel.fetch_failed';
+
+            throw new YoutubeException($errorCode);
         }
 
         return new ChannelFetchRunResult(

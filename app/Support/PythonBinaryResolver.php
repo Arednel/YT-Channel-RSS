@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Exceptions\YoutubeException;
 use Illuminate\Support\Facades\File;
 
 class PythonBinaryResolver
@@ -26,9 +27,7 @@ class PythonBinaryResolver
     {
         $venvPython = self::resolveVenv();
         if ($venvPython === null) {
-            throw new \RuntimeException(
-                'Python virtual environment interpreter not found. Expected python/venv/Scripts/python.exe or python/venv/bin/python.'
-            );
+            throw new YoutubeException('youtube.yt_dlp.venv_missing');
         }
 
         return $venvPython;

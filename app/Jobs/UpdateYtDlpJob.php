@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Exceptions\YoutubeException;
 use App\Support\PythonBinaryResolver;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -20,8 +21,7 @@ class UpdateYtDlpJob implements ShouldQueue
     public function __construct(
         public string $reason = 'manual',
         public bool $force = false
-    ) {
-    }
+    ) {}
 
     public static function isAutoUpdateEnabled(): bool
     {
@@ -96,7 +96,13 @@ class UpdateYtDlpJob implements ShouldQueue
 
         if ($result->failed()) {
             $errorOutput = trim($result->errorOutput()) ?: trim($result->output());
-            throw new \RuntimeException($errorOutput !== '' ? $errorOutput : 'yt-dlp update failed.');
+            Log::channel('yt_dlp_update')->error('yt-dlp pip upgrade failed.', [
+                'reason' => $this->reason,
+                'exit_code' => $result->exitCode(),
+                'error' => $errorOutput,
+            ]);
+
+            throw new YoutubeException('youtube.yt_dlp.update_failed');
         }
 
         $afterVersion = $this->resolveYtDlpVersion($python);

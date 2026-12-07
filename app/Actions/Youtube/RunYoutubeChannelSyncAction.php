@@ -2,6 +2,7 @@
 
 namespace App\Actions\Youtube;
 
+use App\Exceptions\YoutubeException;
 use App\Jobs\BuildYoutubeFeedJob;
 use App\Models\YoutubeChannel;
 use App\Support\YoutubeBatchManager;
@@ -21,8 +22,7 @@ class RunYoutubeChannelSyncAction
         private DispatchYoutubeVideoChunkBatchAction $dispatchVideoChunkBatch,
         private FinalizeYoutubeChannelSyncWithoutBatchAction $finalizeWithoutBatch,
         private YoutubeBatchManager $youtubeBatchManager,
-    ) {
-    }
+    ) {}
 
     public function fetchChannelInfoAndVideoList(int $channelId): bool
     {
@@ -87,7 +87,7 @@ class RunYoutubeChannelSyncAction
                 'expected_path' => $videosJsonPath,
             ]);
 
-            throw new \RuntimeException('Channel fetch output missing videos.jsonl.');
+            throw new YoutubeException('youtube.channel.videos_list_missing');
         }
 
         $channel->refresh();
@@ -129,7 +129,7 @@ class RunYoutubeChannelSyncAction
                 'expected_path' => $videosJsonPath,
             ]);
 
-            throw new \RuntimeException('Video phase input missing videos.jsonl.');
+            throw new YoutubeException('youtube.channel.videos_list_missing');
         }
 
         $plan = $this->videoChunkPlanner->plan(
@@ -373,15 +373,14 @@ class RunYoutubeChannelSyncAction
         YoutubeChannel $channel,
         ?string $resolvedChannelId,
         ?string $preferredHandle
-    ): bool
-    {
+    ): bool {
         if ($resolvedChannelId === null && $preferredHandle === null) {
             return true;
         }
 
         $youtubeIdCandidates = array_values(array_filter(
             [$resolvedChannelId, $preferredHandle],
-            static fn (?string $identifier): bool => $identifier !== null
+            static fn(?string $identifier): bool => $identifier !== null
         ));
 
         $conflicts = YoutubeChannel::query()
@@ -401,7 +400,7 @@ class RunYoutubeChannelSyncAction
         }
 
         $olderConflictExists = $conflicts
-            ->contains(static fn (YoutubeChannel $conflict): bool => $conflict->id < $channel->id);
+            ->contains(static fn(YoutubeChannel $conflict): bool => $conflict->id < $channel->id);
 
         if ($olderConflictExists) {
             Log::channel('youtube')->info('Duplicate channel resolved in favor of older record.', [
@@ -432,5 +431,4 @@ class RunYoutubeChannelSyncAction
 
         return true;
     }
-
 }
