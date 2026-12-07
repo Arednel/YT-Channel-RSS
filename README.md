@@ -6,7 +6,7 @@ Recommended use case: creating RSS feeds for [FreshRSS](https://github.com/Fresh
 
 ## Features
 
-- Add YouTube channels using @handle or /channel/UC... URLs and create a separate RSS feed for each saved channel.
+- Add YouTube channels using `@handle` or `/channel/UC...` URLs and create a separate RSS feed for each saved channel.
 - Keep channel and video metadata updated using yt-dlp, including upcoming/live videos and automatic retry handling.
 - Search, sort, and paginate saved channels, view synchronization status, and copy RSS feed links.
 
@@ -25,7 +25,7 @@ docker compose --env-file docker/.env.docker up --build -d
 ### 2) After startup
 
 - YT-Channel RSS is available at: `http://localhost:8080`
-- Optional phpMyAdmin: `http://localhost:8888` after enabling it in compose.yaml (disabled by default).
+- Optional phpMyAdmin: `http://localhost:8888` after enabling it in `compose.yaml` (disabled by default).
 
 ## Manual Installation Process
 

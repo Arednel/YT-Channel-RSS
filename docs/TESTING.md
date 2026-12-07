@@ -2,7 +2,7 @@
 
 This document describes test environment setup, test commands, automated coverage, and manual verification procedures.
 
-For runtime architecture and data flow, see [ARCHITECTURE.md](ARCHITECTURE.md).
+For runtime architecture and data flow, see [ARCHITECTURE.md](ARCHITECTURE.md).  
 For installation, environment variables, Options settings, recovery commands, and other configuration, see [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Test Environment Setup

@@ -2,8 +2,8 @@
 
 This document explains how to run and configure YT-Channel RSS.
 
-For runtime architecture and data flow, see [ARCHITECTURE.md](ARCHITECTURE.md).
-For test setup, commands, and the current tests, see [TESTING.md](TESTING.md).
+For runtime architecture and data flow, see [ARCHITECTURE.md](ARCHITECTURE.md).  
+For test setup, commands, and coverage, see [TESTING.md](TESTING.md).
 
 ## Run the Application
 
@@ -41,8 +41,6 @@ Docker uses the `youtube-rss` Compose project name by default for its containers
 
 The test database/services are behind the Compose `test` profile and do not start with the normal application command.
 
-Docker serves `/storage/*` directly through Nginx, so `php artisan storage:link` is not required inside the Docker setup.
-
 #### Docker Secrets
 
 Leave `APP_KEY` and `DB_PASSWORD` empty in `docker/.env.docker` to generate them automatically on first startup. Docker saves them in the `secrets` volume and reuses them on later starts. Non-empty values in the environment file override and replace the saved values.
@@ -51,7 +49,7 @@ Changing `DB_PASSWORD` after first startup does not change an existing MySQL acc
 
 ### Run Artisan Commands in Docker
 
-To run an Artisan command inside the running Docker app container run:
+To run an Artisan command inside the running Docker app container:
 
 ```bash
 docker compose --env-file docker/.env.docker exec app php artisan <command>
@@ -90,14 +88,16 @@ From the project root:
         DB_USERNAME=
         DB_PASSWORD=
         ```
-    - Set `APP_URL` to the site's address and see [Environment Files](#environment-files) for other settings.
+    - See [Environment Files](#environment-files) for other settings.
 
 3. Configure the web server:
 
-    - Set the site's document root to the project's `public/` directory.
+    - Set the site's document root to the project's `public/` directory and `APP_URL` in `.env` to the site's address.
     - **Apache / WAMP:** enable `mod_rewrite` and set `AllowOverride All` for the site's directory so the bundled [`public/.htaccess`](../public/.htaccess) handles application routes.
-    - **Nginx:** configure PHP-FPM and route application requests through `public/index.php`. See [`docker/vhost.conf`](../docker/vhost.conf) for the Nginx and PHP-FPM configuration used by Docker.
+    - **Nginx:** configure PHP-FPM and route application requests through `public/index.php`. See [`docker/vhost.conf`](../docker/vhost.conf) for the Nginx and PHP-FPM configuration.
     - Give the PHP process write access to `storage/` and `bootstrap/cache`.
+    - Ensure the account running the Laravel queue worker can write to `python/yt-dlp_jsons/`.
+    - If automatic `yt-dlp` updates are enabled, ensure the queue worker account can modify `python/venv/`.
 
 4. Install PHP dependencies:
 
@@ -143,13 +143,13 @@ source python/venv/bin/activate
 pip install -r python/requirements.txt
 ```
 
-10. Keep a Laravel queue worker running for channel synchronization, video fetching, feed builds, and channel deletion:
+10. Keep a Laravel queue worker running for channel synchronization, video fetching, feed builds, channel deletion, and queued `yt-dlp` updates:
 
 ```bash
 php artisan queue:work
 ```
 
-11. Keep the Laravel scheduler running for automatic channel maintenance and yt-dlp updates:
+11. Keep the Laravel scheduler running for automatic channel maintenance and `yt-dlp` updates:
 
 ```bash
 php artisan schedule:work
@@ -157,7 +157,7 @@ php artisan schedule:work
 
 **After startup**
 
-- YT-Channel RSS is available at the site address configured in step 2.
+- YT-Channel RSS is available at the site address configured in step 3.
 
 ## Recovery and Maintenance
 
@@ -169,15 +169,27 @@ Synchronize eligible channels:
 php artisan youtube:maintenance
 ```
 
+Docker:
+
+```bash
+docker compose --env-file docker/.env.docker exec app php artisan youtube:maintenance
+```
+
 Synchronize one channel by local `youtube_channels.id`:
 
 ```bash
 php artisan youtube:maintenance --channel-id=123
 ```
 
+Docker:
+
+```bash
+docker compose --env-file docker/.env.docker exec app php artisan youtube:maintenance --channel-id=123
+```
+
 Busy channels, active video batches, and channels with an existing sync unique lock are skipped.
 
-The scheduler runs the maintenance path every 30 minutes.
+The scheduler invokes scheduled maintenance every 30 minutes. `YOUTUBE_MAINTENANCE_INTERVAL_MINUTES` adds an eligibility gate for scheduled runs: larger values make maintenance less frequent, while values below 30 do not make the scheduler run more often.
 
 ### yt-dlp Update
 
@@ -187,17 +199,37 @@ Run an update using the configured automatic-update and interval settings:
 php artisan youtube:yt-dlp:update
 ```
 
+Docker:
+
+```bash
+docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update
+```
+
 Force an update regardless of the automatic-update and interval settings:
 
 ```bash
 php artisan youtube:yt-dlp:update --force
 ```
 
-Queue the update:
+Docker:
+
+```bash
+docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update --force
+```
+
+Queue the update instead of running it synchronously:
 
 ```bash
 php artisan youtube:yt-dlp:update --queued
 ```
+
+Docker:
+
+```bash
+docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update --queued
+```
+
+Use `--force --queued` together to queue an update that bypasses the automatic-update and minimum-interval gates.
 
 ## Environment Files
 
@@ -209,8 +241,8 @@ Runtime files:
 | `.env.example` | Local/manual environment template |
 | `.env.testing` | Local test runtime |
 | `.env.testing.example` | Local test environment template |
-| `docker/.env.docker` | Docker application runtime and optional secret overrides |
-| `docker/.env.testing.docker` | Docker test runtime and optional test secret overrides |
+| `docker/.env.docker` | Local Docker source-build runtime and optional secret overrides |
+| `docker/.env.testing.docker` | Local Docker test runtime and optional test secret overrides |
 
 Testing-specific configuration is documented in [TESTING.md](TESTING.md).
 
@@ -249,27 +281,44 @@ Docker uses `database` as the application database host.
 
 ### Queue and Scheduler
 
-Channel synchronization uses Laravel's database queue and job batches.
+Channel synchronization, video-detail fetching, feed builds, channel deletion, and queued `yt-dlp` updates use Laravel's database queue. Video-detail chunk jobs are coordinated through Laravel job batches.
 
-Normal settings:
+Normal setting:
 
 ```dotenv
 QUEUE_CONNECTION=database
-CACHE_STORE=database
-SESSION_DRIVER=database
 ```
 
-Keep the queue worker running for background work:
+For a local/manual installation, keep the queue worker running while background work is in use:
 
 ```bash
 php artisan queue:work
 ```
 
-Run the scheduler for automatic channel maintenance and yt-dlp updates:
+The scheduler dispatches periodic channel maintenance and the weekly `yt-dlp` update. Keep it running for automatic maintenance:
 
 ```bash
 php artisan schedule:work
 ```
+
+`YOUTUBE_PYTHON_PROCESS_TIMEOUT_SECONDS` and `YOUTUBE_YT_DLP_UPDATE_TIMEOUT_SECONDS` configure Laravel Process timeouts for Python and `yt-dlp` subprocesses; they do not change the Laravel queue worker's own job timeout.
+
+### Storage, Cache, and Session
+
+The supplied environment templates use:
+
+```dotenv
+FILESYSTEM_DISK=local
+CACHE_STORE=database
+SESSION_DRIVER=database
+SESSION_LIFETIME=120
+```
+
+Generated channel feeds explicitly use Laravel's named `public` disk from `config/filesystems.php` and are stored under `storage/app/public/feeds/{youtube_id}.xml`. Changing `FILESYSTEM_DISK` alone does not move generated feed files to another storage backend.
+
+The application serves generated feeds through `/feeds/{youtube_id}.xml`.
+
+The cache store is used for application coordination such as the scheduled-maintenance interval gate, `yt-dlp` failure and update state, and Laravel rate limiting. If `CACHE_STORE` is changed, use a shared store visible to the web, queue, and scheduler processes.
 
 ### YouTube Settings
 
@@ -279,17 +328,17 @@ Values from `.env.example`:
 
 | Variable | Default | Purpose |
 | --- | ---: | --- |
-| `YOUTUBE_VIDEO_CHUNK_SIZE` | `50` | Video IDs per detail-fetch chunk |
-| `YOUTUBE_VIDEO_FETCH_THREADS` | `8` | Python detail-fetch worker threads |
-| `YOUTUBE_VIDEO_RATE_LIMIT_COOLDOWN` | `300` | Rate-limit redispatch delay in seconds |
-| `YOUTUBE_VIDEO_RATE_LIMIT_MAX_RETRIES` | `5` | Maximum rate-limit redispatch retries |
-| `YOUTUBE_VIDEO_RETRY_DELAY` | `60` | Python retry delay in seconds |
-| `YOUTUBE_PYTHON_PROCESS_TIMEOUT_SECONDS` | `600` | Python process timeout |
-| `YOUTUBE_SYNC_JOBS_PER_MINUTE` | `0` | Sync-job rate limit; `0` is unlimited |
-| `YOUTUBE_VIDEO_CHUNK_JOBS_PER_MINUTE` | `0` | Chunk-job rate limit; `0` is unlimited |
-| `YOUTUBE_MAINTENANCE_INTERVAL_MINUTES` | `30` | Scheduled maintenance interval gate |
+| `YOUTUBE_VIDEO_CHUNK_SIZE` | `50` | Video IDs per detail-fetch chunk; minimum effective value is `1` |
+| `YOUTUBE_VIDEO_FETCH_THREADS` | `8` | Python detail-fetch worker threads; minimum effective value is `1` |
+| `YOUTUBE_VIDEO_RATE_LIMIT_COOLDOWN` | `300` | Rate-limit redispatch delay in seconds; minimum effective value is `1` |
+| `YOUTUBE_VIDEO_RATE_LIMIT_MAX_RETRIES` | `5` | Maximum rate-limit redispatch retries; minimum effective value is `0` |
+| `YOUTUBE_VIDEO_RETRY_DELAY` | `60` | Retry delay passed to the Python detail-fetch process, in seconds |
+| `YOUTUBE_PYTHON_PROCESS_TIMEOUT_SECONDS` | `600` | Laravel Process timeout for Python subprocesses; minimum effective value is `60` seconds |
+| `YOUTUBE_SYNC_JOBS_PER_MINUTE` | `0` | Per-channel sync job rate limit; `0` or lower is unlimited |
+| `YOUTUBE_VIDEO_CHUNK_JOBS_PER_MINUTE` | `0` | Per-channel video-chunk job rate limit; `0` or lower is unlimited |
+| `YOUTUBE_MAINTENANCE_INTERVAL_MINUTES` | `30` | Additional scheduled-maintenance interval gate; minimum effective value is `1` minute |
 
-Docker overrides:
+Docker override:
 
 ```dotenv
 YOUTUBE_VIDEO_FETCH_THREADS=16
@@ -302,22 +351,24 @@ Values from `.env.example`:
 | Variable | Default | Purpose |
 | --- | ---: | --- |
 | `YOUTUBE_YT_DLP_AUTO_UPDATE_ENABLED` | `true` | Enables scheduled and failure-triggered updates |
-| `YOUTUBE_YT_DLP_WEEKLY_UPDATE_DAY` | `1` | Weekly update day; `0` = Sunday, `1` = Monday |
-| `YOUTUBE_YT_DLP_WEEKLY_UPDATE_TIME` | `05:00` | Weekly update time in UTC |
-| `YOUTUBE_YT_DLP_UPDATE_TIMEOUT_SECONDS` | `1200` | Update process timeout |
-| `YOUTUBE_YT_DLP_UPDATE_MIN_INTERVAL_HOURS` | `6` | Minimum interval between successful updates |
-| `YOUTUBE_YT_DLP_FAILURE_THRESHOLD` | `3` | Qualifying failure threshold |
-| `YOUTUBE_YT_DLP_FAILURE_COOLDOWN_MINUTES` | `240` | Failure-triggered update cooldown |
+| `YOUTUBE_YT_DLP_WEEKLY_UPDATE_DAY` | `1` | Weekly update day, clamped to `0`–`6` (`0` = Sunday, `6` = Saturday) |
+| `YOUTUBE_YT_DLP_WEEKLY_UPDATE_TIME` | `05:00` | Weekly update time in UTC (`HH:MM`) |
+| `YOUTUBE_YT_DLP_UPDATE_TIMEOUT_SECONDS` | `1200` | Laravel Process timeout for the `pip` update subprocess; minimum effective value is `60` seconds |
+| `YOUTUBE_YT_DLP_UPDATE_MIN_INTERVAL_HOURS` | `6` | Minimum interval between successful updates; `0` disables the interval gate |
+| `YOUTUBE_YT_DLP_FAILURE_THRESHOLD` | `3` | Consecutive qualifying-failure threshold; minimum effective value is `0` |
+| `YOUTUBE_YT_DLP_FAILURE_COOLDOWN_MINUTES` | `240` | Failure-triggered update dispatch cooldown; minimum effective value is `1` minute |
 
-With the default failure threshold of `3`, the fourth consecutive qualifying failure can trigger an update.
+If `YOUTUBE_YT_DLP_UPDATE_MIN_INTERVAL_HOURS` or `YOUTUBE_YT_DLP_WEEKLY_UPDATE_TIME` is omitted from the environment, `config/youtube.php` falls back to `24` and `03:00`.
 
-Docker overrides:
+The weekly schedule runs only while automatic updates are enabled. Failure-triggered updates dispatch once consecutive qualifying failures exceed `YOUTUBE_YT_DLP_FAILURE_THRESHOLD` (with the default `3`, the fourth failure triggers an update); see [Scheduled Maintenance and yt-dlp Updates](ARCHITECTURE.md#scheduled-maintenance-and-yt-dlp-updates) for failure-tracking behavior.
+
+Docker override:
 
 ```dotenv
 YOUTUBE_YT_DLP_UPDATE_MIN_INTERVAL_HOURS=0
 ```
 
-`0` disables the successful-update interval gate.
+In the default Docker image, `python/venv/` is created as `root` during image build while runtime processes run as `www-data`, so in-container `yt-dlp` updates require adjusting ownership or permissions on `python/venv/`.
 
 ### Logs
 
@@ -325,10 +376,16 @@ Laravel and the YouTube synchronization processes write weekly logs under `stora
 
 ```text
 laravel-YYYY-MM-DD.log
-python-YYYY-MM-DD.log
 youtube-YYYY-MM-DD.log
+python-YYYY-MM-DD.log
 yt-dlp-update-YYYY-MM-DD.log
 ```
+
+Log ownership:
+- `laravel-*` - general Laravel application logging
+- `youtube-*` - channel synchronization and YouTube application operations
+- `python-*` - Python channel and video metadata processing
+- `yt-dlp-update-*` - `yt-dlp` update jobs
 
 The filename date is the UTC Monday starting that log week.
 
@@ -337,6 +394,7 @@ Retention is configured with:
 ```dotenv
 LOG_RETENTION_DAYS=90
 ```
+
 Rules:
 - default: `90`
 - value must be a positive integer
@@ -349,27 +407,22 @@ Rules:
 
 Application UI settings are stored in the `options` table and configured from `/options`.
 
-### General
-
-#### Channels Pagination
+### Pagination
 
 Controls how many channels are shown per page on the Channels page.
 
 Default: `100`
 
-Built-in choices:
-
-```text
-10
-25
-50
-100
-250
-500
-1000
-unlimited
-```
+Choices:
+- `10`
+- `25`
+- `50`
+- `100`
+- `250`
+- `500`
+- `1000`
+- `unlimited`
 
 A custom positive integer is also accepted.
 
-`unlimited` shows all matching channels without pagination.
+`unlimited` renders every matching channel without pagination.

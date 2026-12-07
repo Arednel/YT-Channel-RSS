@@ -2,8 +2,8 @@
 
 This document describes how YT-Channel RSS works at runtime and how its major application pieces fit together.
 
-For installation, environment variables, Options settings, recovery commands, and other configuration, see [CONFIGURATION.md](CONFIGURATION.md).
-For test commands and the current test inventory, see [TESTING.md](TESTING.md).
+For installation, environment variables, Options settings, recovery commands, and other configuration, see [CONFIGURATION.md](CONFIGURATION.md).  
+For test commands and the test inventory, see [TESTING.md](TESTING.md).
 
 ## Main Application Flows
 
@@ -12,147 +12,171 @@ For test commands and the current test inventory, see [TESTING.md](TESTING.md).
 `GET /` is the main Channels page.
 
 1. `YoutubeChannelController@index` renders `resources/views/Index.blade.php`.
-2. `app/Livewire/YoutubeRssChannels.php` owns the shared channel search state.
-3. `app/Livewire/YoutubeRssChannelsTable.php` owns:
-   - channel creation
-   - channel deletion
+2. `app/Livewire/YoutubeRssChannels.php` owns the shared search input and passes it to the table through Livewire model binding.
+3. `app/Livewire/YoutubeRssChannelsTable.php` owns table behavior:
+   - add channel
+   - delete channel
    - search
    - sorting
    - pagination
-   - channel status display
-   - RSS-link copy feedback
-4. The table queries `youtube_channels` using the saved Channels pagination setting.
-5. Search and sorting changes reset pagination to page 1.
+   - synchronization status and progress display
+   - RSS link copy feedback
+4. `YoutubeRssChannelsTable` normalizes search and sort state, builds the `youtube_channels` query, and reads the saved page size through `Option::channelsPerPage()`.
+5. Blade renders the paginated or unlimited result set.
 
-The Channels table polls while open so queued/background status and progress changes are reflected without a manual page refresh.
+The Channels table uses `wire:poll.500ms` so queued and background status changes appear without a manual page refresh.
 
-The delete modal loads channel choices independently from the current table page so stored channels remain selectable even when they are not on the visible page.
+Search and sort state is kept in the URL query string (`search` on `YoutubeRssChannels`; `sort` and `dir` on `YoutubeRssChannelsTable`), and changing search or sorting resets pagination to page 1. Search can match stored channel names, preferred and stable YouTube identifiers, status, `updated_at`, pasted YouTube URLs, and local feed URLs.
+
+The delete modal loads its channel choices independently from the current table page so any stored channel can be selected for deletion even when it is not on the visible page.
+
+RSS links can be copied only while the channel is `idle`. `YoutubeRssChannelsTable` dispatches a browser event with the generated feed URL, and `public/js/rss-copy-to-clipboard.js` copies it using the Clipboard API or a fallback textarea path.
 
 ### Add Channel and Synchronize
 
-Adding a channel starts the background synchronization pipeline.
+Adding a channel creates the local record and starts the background synchronization pipeline.
 
-1. `YoutubeRssChannelsTable` validates the submitted YouTube channel URL.
-2. `YoutubeChannelReference` parses and normalizes the channel reference.
-3. Duplicate checks consider both the preferred `youtube_id` and stable `youtube_channel_id`.
-4. A `youtube_channels` row is created.
-5. `DispatchSyncYoutubeChannelJobAction` acquires the per-channel unique sync lock.
-6. After lock acquisition, the channel is marked queued and `SyncYoutubeChannelJob` is dispatched.
-7. `SyncYoutubeChannelJob` starts an ordered chain:
+1. `YoutubeRssChannelsTable` validates the submitted HTTPS YouTube channel URL.
+2. `YoutubeChannelReference` normalizes the reference into `youtube_id` (preferred route and display identity) and `youtube_channel_id` (stable `UC...` identity when already known).
+3. `YoutubeChannel::matchingReference()` prevents duplicates across handle and stable-ID forms that are already known locally.
+4. A `youtube_channels` row is created with the default `idle` status.
+5. `DispatchSyncYoutubeChannelJobAction` acquires the `SyncYoutubeChannelJob` Laravel unique lock, marks the channel `queued`, and dispatches the job. If dispatch throws, previous status, error, and progress values are restored and the lock is released.
+6. `SyncYoutubeChannelJob` dispatches an ordered Laravel job chain:
    - `FetchYoutubeChannelInfoAndVideoListJob`
    - `DispatchYoutubeVideoSyncPhaseJob`
-8. The first phase invokes `python/yt-dlp/channel_fetch.py`, reads the persisted channel/list output, updates channel metadata, and resolves stable channel identity.
-9. `VideoChunkPlanner` determines which videos need detail fetching:
-   - newly discovered videos are fetched
-   - stored videos marked `is_upcoming=true` are fetched again
-   - stored normal videos are skipped
-10. When detail work exists, `DispatchYoutubeVideoChunkBatchAction` creates a Laravel batch of `FetchYoutubeVideoChunkJob` jobs and stores its id/progress on the channel.
-11. Each chunk job invokes `python/yt-dlp/video_fetch_chunk.py`, classifies the returned results, and upserts successful video metadata into `youtube_videos`.
-12. `FinalizeYoutubeVideoChunkBatchAction` clears the active batch and dispatches `BuildYoutubeFeedJob` when the batch succeeds.
-13. `BuildYoutubeFeedJob` rebuilds the Atom feed from persisted channel/video data.
-14. A successful synchronization returns the channel to `idle`; failures are recorded on the channel.
+7. `FetchYoutubeChannelInfoAndVideoListJob` calls `RunYoutubeChannelSyncAction::fetchChannelInfoAndVideoList()`, which marks the channel `fetching video list` and runs `ChannelFetchRunner`.
+8. `ChannelFetchRunner` runs `python/yt-dlp/channel_fetch.py`, writing `channel.json` and `videos.jsonl`.
+9. Laravel reads `channel.json`, updates the channel name and stable identity, and reconciles duplicate channel records.
+10. `DispatchYoutubeVideoSyncPhaseJob` calls `RunYoutubeChannelSyncAction::dispatchVideoPhase()`, where `VideoChunkPlanner` reads `videos.jsonl` and prepares chunk jobs for videos that need detail metadata.
 
-The dispatch action marks the channel queued only after the unique lock is acquired. If dispatch itself fails, the previous channel state is restored and the acquired lock is released.
+When detail work is required:
+
+1. `DispatchYoutubeVideoChunkBatchAction` marks the channel `fetching videos`, dispatches a Laravel batch of `FetchYoutubeVideoChunkJob` jobs, and stores the batch ID and progress totals on the channel.
+2. Chunk jobs run independently and upsert usable video metadata into `youtube_videos`.
+3. The batch `finally` callback invokes `FinalizeYoutubeVideoChunkBatchAction`.
+4. On a successful batch, Laravel clears the active batch ID, marks the channel `building feed`, and dispatches `BuildYoutubeFeedJob`.
+5. `BuildYoutubeFeedJob` reconciles the preferred identifier from persisted metadata, rebuilds the feed, and marks the channel `idle`.
+
+When no detail work is required:
+
+1. `last_video_id` is updated if the planner resolved one.
+2. Identifier reconciliation runs with handle promotion enabled.
+3. `FinalizeYoutubeChannelSyncWithoutBatchAction` marks the channel `building feed` if the feed file for the current `youtube_id` is missing, or `idle` if the existing feed can remain unchanged.
+4. `BuildYoutubeFeedJob` is dispatched only when the feed file is missing.
+
+The normal synchronization status flow is:
+
+```text
+idle
+  -> queued
+  -> fetching video list
+  -> fetching videos       (when detail work exists)
+  -> building feed         (when a feed build is required)
+  -> idle
+```
+
+`YoutubeChannelStatus` also defines `syncing` as a busy state, though the current queue pipeline does not transition through it.
 
 ### Channel Identity Resolution
 
-YT-Channel RSS treats these as two forms of the same YouTube channel identity:
+YT-Channel RSS treats a stable channel ID (`UC...`) and a user-facing handle (`@handle`) as two representations of the same YouTube channel:
 
-- stable channel id: `UC...`
-- preferred user-facing handle: `@handle`
+- `youtube_channel_id` - stable `UC...` identity
+- `youtube_id` - preferred route, display, feed, and artifact identity
 
-The application stores:
+Stable-ID input initially stores the `UC...` value in both columns; handle input starts with a `null` stable ID.
 
-- stable identity in `youtube_channel_id`
-- preferred route/display identity in `youtube_id`
+During synchronization, `YoutubeChannelReference` resolves:
+- preferred handle from `uploader_id`, then handle-bearing `uploader_url` or `channel_url`
+- stable ID from `channel_id`, then `id`
 
-Synchronization resolves the stable channel id from fetched metadata and prefers the handle when one is available.
+The initial channel-fetch phase stores the stable ID with handle updates disabled so the artifact directory path remains stable while `channel_fetch.py` and `VideoChunkPlanner` use it. Handle promotion runs later, either after a no-batch video phase or right before feed generation in `BuildYoutubeFeedJob`.
 
-Handle discovery can use metadata such as:
-
-1. `uploader_id`
-2. `uploader_url`
-3. `channel_url`
-
-If separate local rows were created for a handle and its stable `UC...` id, synchronization resolves the duplicate identities into one canonical channel.
-
-Handle promotion is delayed until a safe synchronization point so an in-progress fetch does not unexpectedly change its artifact/feed identity.
+If synchronization discovers multiple local rows representing the same channel, `RunYoutubeChannelSyncAction` keeps the older local row as canonical and deletes newer duplicates. When a newer duplicate deletes itself during `fetchChannelInfoAndVideoList()`, its fetched artifact directory is removed immediately. Identifier updates are skipped if another surviving channel already owns the candidate value.
 
 ### Video Detail Fetching
 
-Video-detail work is chunked so Laravel can queue/batch it independently from channel-list collection.
+`VideoChunkPlanner` turns `videos.jsonl` into bounded queued detail work:
 
-Python classifies each video result as:
+1. Streams `videos.jsonl`, ignoring blank or invalid rows and duplicate video IDs.
+2. Resolves `last_video_id` from the newest available timestamp or date, falling back to the first valid video ID.
+3. Groups entries using `YOUTUBE_VIDEO_CHUNK_SIZE` and loads existing database state for each chunk's video IDs.
+4. Skips videos already stored as normal (non-upcoming) rows and requeues stored `is_upcoming=true` rows so scheduled and live metadata can refresh.
+5. Writes compact source chunks to `video_id_chunks/*.jsonl` and builds one `FetchYoutubeVideoChunkJob` per nonempty chunk.
 
-- `ok`
-- `restricted`
-- `upcoming`
-- `failed`
-- `rate_limited`
+`DispatchYoutubeVideoChunkBatchAction` creates a Laravel batch with `allowFailures()`, stores the channel ID in batch options, and links the channel to Laravel's `job_batches` record through `active_video_batch_id`.
 
-Restricted/upcoming results can produce fallback metadata instead of failing the entire chunk.
+Each `FetchYoutubeVideoChunkJob`:
 
-Important process exit codes are:
+1. Verifies that the channel still exists and still matches the expected `youtube_id`.
+2. Runs `python/yt-dlp/video_fetch_chunk.py` with the configured worker thread count, retry delay, source and output paths, channel ID, and Python log file.
+3. Parses the compact JSONL output, resolves UTC published, updated, and scheduled timestamps, and upserts usable rows into `youtube_videos`.
+4. Increments persisted channel progress by the chunk's planned size.
 
-- `29` - rate limited; Laravel redispatches the chunk after the configured cooldown with reduced Python concurrency
-- `30` - partial hard failure; the chunk job fails
+Python fetches videos concurrently with `ThreadPoolExecutor`. `video_detail.py` classifies yt-dlp errors as `rate_limited`, `restricted`, `upcoming`, or `failed`. Restricted and upcoming videos can fall back to source-list metadata so they do not automatically fail the chunk.
 
-Successful rows are upserted into `youtube_videos`.
+Script exit codes handled by Laravel:
+- `29` - rate limit detected; Laravel redispatches the chunk after the configured cooldown with one fewer Python worker thread (down to 1), adding the retry job to the same batch when applicable, up to the configured retry limit
+- `30` - one or more hard failures remained; fails the queue job (along with other nonzero exits or missing output files)
 
-Published-date resolution prefers the most precise available yt-dlp timestamp and falls back to date-only metadata when needed. Persisted video timestamps are UTC.
+Published dates prefer timestamp metadata and fall back to `release_date` and `upload_date`, with upcoming and live videos preferring release timing. Persisted video timestamps are UTC.
+
+`SkipIfYoutubeBatchCancelled` prevents cancelled batch jobs from running. `YoutubeBatchManager` resolves and cancels tracked batches inside a transaction using `lockForUpdate()`.
 
 ### Feed
 
-`GET /feeds/{youtubeChannel:youtube_id}.xml` serves the generated Atom feed.
+`GET /feeds/{youtubeChannel:youtube_id}.xml` serves the generated Atom feed. Feed generation and HTTP serving are separate.
 
-Feed generation and HTTP serving are intentionally separate:
+`BuildYoutubeFeedJob`:
 
-1. `BuildYoutubeFeedJob` loads persisted channel/video data.
-2. `YoutubeFeedXmlBuilder` writes the new XML to a temporary file.
-3. After generation succeeds, the temporary file replaces the previous feed.
-4. `YoutubeChannelController@feed` serves the prebuilt file from the Laravel `public` disk.
+1. Loads the channel and exits early if it was deleted or is being deleted.
+2. Reconciles identifiers from persisted `channel.json` with handle promotion enabled, then reloads the channel.
+3. Marks the channel `building feed` and calls `YoutubeFeedXmlBuilder`.
+4. Marks the channel `idle` when the channel still exists and is not deleting.
 
-The feed route does not call YouTube or rebuild XML during the request.
+`YoutubeFeedXmlBuilder` streams persisted videos ordered by descending `published_date` and descending `youtube_video_id` through `XMLWriter` using an Eloquent cursor. The generated Atom feed (with YouTube and Media RSS namespaces) is written to a `.tmp` file first and moved to `storage/app/public/feeds/{youtube_id}.xml`.
 
-The response uses Atom XML content type and explicit no-cache headers. `ETag` and `Last-Modified` are removed so RSS readers parse the current generated file instead of receiving a conditional `304` response.
+If generation throws, the temporary file is removed and the exception propagates. Exhausted feed-build retries mark the channel `feed failed` and record the error in `last_error`.
+
+`YoutubeChannelController@feed` serves the prebuilt file directly from Laravel's `public` disk without calling YouTube or regenerating XML, returning `404` when missing. Responses use `application/atom+xml; charset=UTF-8`, explicit no-cache headers, and remove `ETag` and `Last-Modified` so RSS readers always receive the current feed rather than a `304` response.
 
 ### Delete Channel
 
-Deleting a channel is queued.
+Channel deletion is queued.
 
-1. The UI cancels the active video batch when one is present.
-2. The channel is marked `deleting`.
-3. `DeleteYoutubeChannelJob` is dispatched.
-4. The job:
-   - cancels any remaining active video batch
-   - deletes the generated feed
-   - deletes the channel's Python artifacts
-   - deletes the channel row
-5. Related `youtube_videos` rows are removed through the database foreign-key cascade.
+1. `YoutubeRssChannelsTable::deleteSelected()` cancels any active video batch through `YoutubeBatchManager`, marks the channel `deleting`, and dispatches `DeleteYoutubeChannelJob`.
+2. `DeleteYoutubeChannelJob` loads the channel and defensively repeats active-batch cancellation.
+3. It removes `storage/app/public/feeds/{youtube_id}.xml` and `python/yt-dlp_jsons/{youtube_id}`.
+4. It deletes the `youtube_channels` row, cascading to related `youtube_videos` rows.
+
+If the queued delete job fails while the row still exists, the channel is marked `failed` and the error is recorded in `last_error` and the YouTube log.
 
 ### Options
 
-`GET /options` renders the Options page.
+`GET /options` renders `resources/views/Options.blade.php` with a single `Pagination` section powered by `ChannelPaginationSettings`.
 
-`ChannelPaginationSettings` owns the Channels pagination setting.
+The current application setting is `channels_per_page`, stored in the `options` table and normalized by `Option` to a positive integer or `unlimited` (default `100`).
 
-The current application option is:
-
-- `channels_per_page`
-
-The available values and defaults are documented in [CONFIGURATION.md](CONFIGURATION.md).
+Available values and behavior are documented in [Pagination](CONFIGURATION.md#pagination).
 
 ### Scheduled Maintenance and yt-dlp Updates
 
-Scheduled channel maintenance uses the same synchronization dispatch path as manual/UI synchronization.
+Scheduled work is registered in `routes/console.php` and executed by `php artisan schedule:work`.
 
-`YoutubeMaintenanceCommand` selects eligible channels and skips channels that are already busy, have an active video batch, or already hold the sync unique lock.
+Channel maintenance runs `youtube:maintenance --scheduled` every 30 minutes with scheduler overlap protection. The command checks a cache-backed interval gate controlled by `YOUTUBE_MAINTENANCE_INTERVAL_MINUTES`; larger values reduce maintenance frequency, while values below 30 do not make the scheduler run more often.
 
-The scheduler also dispatches the configured periodic yt-dlp update work.
+`YoutubeMaintenanceCommand` selects either a requested local channel ID or all non-busy channels, skips channels with an active video batch or busy status, and dispatches synchronization through `DispatchSyncYoutubeChannelJobAction` (skipping channels whose unique sync lock is already held).
 
-`YtDlpAutoUpdateManager` can trigger an update after qualifying yt-dlp failures while keeping rate-limit-like failures separate from normal failure counting.
+The scheduler also dispatches `UpdateYtDlpJob('weekly-schedule')` on the configured weekday and UTC time while automatic updates are enabled.
 
-How and when to run maintenance/update commands is documented in [CONFIGURATION.md](CONFIGURATION.md).
+`YtDlpAutoUpdateManager` tracks consecutive qualifying failures separately for channel fetches and video detail chunks:
+- a successful run clears that job type's failure counter
+- rate-limit errors clear the counter and do not count toward an update trigger
+- when consecutive failures exceed the configured threshold and the dispatch cooldown gate can be acquired, the counter is cleared and `UpdateYtDlpJob` is dispatched
+
+`UpdateYtDlpJob` uses `WithoutOverlapping('yt-dlp-update')`, respects the auto-update toggle and minimum interval unless forced, requires the project Python virtual environment, runs `python -m pip install --upgrade --disable-pip-version-check yt-dlp[default,deno]`, stores the last successful update time in cache, and logs before/after versions.
+
+How to run maintenance and manual or queued updates is documented in [Recovery and Maintenance](CONFIGURATION.md#recovery-and-maintenance) and [yt-dlp Auto-Update](CONFIGURATION.md#yt-dlp-auto-update).
 
 ## Application Structure
 
@@ -165,81 +189,56 @@ How and when to run maintenance/update commands is documented in [CONFIGURATION.
 - YouTube metadata: Python scripts using `yt-dlp`
 - Feed output: generated Atom XML on Laravel storage
 
-Laravel remains the application boundary. Python is invoked as a subprocess for YouTube metadata collection; it is not a second web service.
+Laravel is the application boundary: it owns state, validation, persistence, HTTP handling, queue coordination, and feed publication. Livewire handles interactive UI state, Blade renders views, and JavaScript is limited to browser-side interactions.
+
+Python retrieves channel lists and video metadata through `yt-dlp`. It runs as a subprocess invoked by Laravel rather than as an independent web service and does not access the application database.
 
 ### Docker Startup
 
-`compose.yaml` is the local source-build runtime definition. It builds the application and web server images from the checked-out repository using `docker/app.dockerfile` and `docker/web.dockerfile`, and uses `youtube-rss` as the default Compose project name.
+`compose.yaml` is the local source-build runtime definition. It builds the application and Nginx images from the checked-out repository and uses `youtube-rss` as the Compose project name.
 
 Before MySQL starts, `secrets-init` runs `docker/init-secrets.php` to save `APP_KEY`, `DB_PASSWORD`, and a complete `laravel.env` in the `secrets` volume.
 
-The app, queue, and scheduler mount this volume read-only. Their `.env` symlink points to `laravel.env`, so Laravel loads configuration normally. MySQL and optional phpMyAdmin mount only `db_password` through `volume.subpath` and read it through their `_FILE` environment variables.
+The app, queue, and scheduler containers mount `secrets` read-only at `/run/youtube-rss-secrets`, and their project `.env` symlink points to `laravel.env`. MySQL (and optional phpMyAdmin) mounts only `db_password` through `volume.subpath` and reads it through `_FILE` environment variables.
 
-After MySQL becomes healthy, the app entrypoint runs `php artisan migrate` and starts PHP-FPM. The queue and scheduler then run `php artisan queue:work` and `php artisan schedule:work`; Nginx forwards PHP requests to the app container and serves `/storage/*` from the persistent application storage volume.
+After MySQL is healthy, `app` runs `docker/docker-app-entrypoint.sh` (`php artisan migrate` followed by PHP-FPM). The `queue` (`php artisan queue:work`) and `scheduler` (`php artisan schedule:work`) containers start once secrets, the database, and the app are ready. Application containers share persistent volumes for `python/yt-dlp_jsons`, `storage/app`, `storage/framework`, and `storage/logs`.
 
-The test services use the same secret initialization flow with a separate `secrets_test` volume and stay behind the Compose `test` profile. For generation and overrides, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
+The test services use the same flow with separate `secrets_test` and `dbdata_test` volumes behind the Compose `test` profile. For generation and overrides, see [Docker Secrets](CONFIGURATION.md#docker-secrets).
 
 ### Routes and Controllers
 
-Routes are defined in `routes/web.php`.
+Web routes are defined in `routes/web.php`:
+- `GET /` -> `YoutubeChannelController@index`
+- `GET /feeds/{youtubeChannel:youtube_id}.xml` -> `YoutubeChannelController@feed`
+- `GET /options` -> `OptionsController@index`
 
 Main controllers:
-
 - `app/Http/Controllers/YoutubeChannelController.php`
-  - Channels page
-  - generated feed serving
 - `app/Http/Controllers/OptionsController.php`
-  - Options page
 
-Main routes:
-
-- `GET /`
-- `GET /options`
-- `GET /feeds/{youtubeChannel:youtube_id}.xml`
-
-Scheduled application work is defined in `routes/console.php`.
+Scheduled work is registered in `routes/console.php`.
 
 ### Livewire Components
 
-Core application components include:
-
+Core application components:
 - `YoutubeRssChannels`
-  - shared Channels search state
 - `YoutubeRssChannelsTable`
-  - add/delete channel actions
-  - search
-  - sorting
-  - pagination
-  - status/progress display
-  - RSS-link copy feedback
 - `ChannelPaginationSettings`
-  - saved Channels page size
 
-### Synchronization Actions and Jobs
+### Support Classes
 
-Synchronization orchestration lives under:
+Important application boundaries include:
 
-```text
-app/Actions/Youtube
-```
-
-Important actions include:
-
+Synchronization actions (`app/Actions/Youtube`):
 - `DispatchSyncYoutubeChannelJobAction`
 - `RunYoutubeChannelSyncAction`
 - `DispatchYoutubeVideoChunkBatchAction`
 - `FinalizeYoutubeVideoChunkBatchAction`
+- `FinalizeYoutubeChannelSyncWithoutBatchAction`
 - `HandleYoutubeChannelSyncFailureAction`
 
-Queued work lives under:
-
-```text
-app/Jobs
-```
-
-Main synchronization jobs include:
-
-- `SyncYoutubeChannelJob`
+Queued jobs (`app/Jobs`):
+- `SyncYoutubeChannelJob` (`ShouldBeUnique`)
 - `FetchYoutubeChannelInfoAndVideoListJob`
 - `DispatchYoutubeVideoSyncPhaseJob`
 - `FetchYoutubeVideoChunkJob`
@@ -247,93 +246,61 @@ Main synchronization jobs include:
 - `DeleteYoutubeChannelJob`
 - `UpdateYtDlpJob`
 
-Queue middleware under `app/Jobs/Middleware` provides synchronization overlap/rate-limit/batch-cancellation behavior.
+Queue middleware (`app/Jobs/Middleware`):
+- `PreventOverlappingYoutubeChannel`
+- `PreventOverlappingYoutubeFeedBuild`
+- `RateLimitYoutubeSync`
+- `RateLimitYoutubeVideoChunk`
+- `SkipIfYoutubeBatchCancelled`
 
-### Support Classes
+`AppServiceProvider` defines the `youtube-sync` and `youtube-video-chunk` rate limiters. Setting either limit to `0` or lower disables it with `Limit::none()`.
 
-Important YouTube support boundaries include:
-
+Channel, batch, and process support (`app/Support` and `app/Support/Youtube`):
 - `YoutubeChannelReference`
-  - channel URL/reference parsing
-  - handle/stable-id normalization
-  - canonical YouTube URLs
 - `ChannelFetchRunner`
-  - Laravel-to-Python channel-fetch process boundary
 - `VideoChunkPlanner`
-  - selects video ids requiring detail refresh
 - `YoutubeBatchManager`
-  - active Laravel batch lookup and stale batch-state cleanup
 - `YtDlpAutoUpdateManager`
-  - failure counters and failure-triggered update decisions
 - `PythonBinaryResolver`
-  - project Python interpreter resolution
 - `YoutubeFeedXmlBuilder`
-  - generated Atom XML
 
-Channel status values are defined by `YoutubeChannelStatus`, while `YoutubeChannel` owns status transitions and status helpers instead of allowing synchronization code to assign arbitrary state directly.
+Python scripts (`python/yt-dlp`):
+- `channel_fetch.py`
+- `video_fetch_chunk.py`
+- `lib/common.py`
+- `lib/channel_list.py`
+- `lib/video_detail.py`
+- `lib/weekly_logging.py`
 
-### Python
-
-Python entry points are:
-
-- `python/yt-dlp/channel_fetch.py`
-- `python/yt-dlp/video_fetch_chunk.py`
-
-Shared helpers live under:
-
-```text
-python/yt-dlp/lib
-```
-
-Important helpers include:
-
-- `common.py`
-- `channel_list.py`
-- `video_detail.py`
-- `weekly_logging.py`
-
-`channel_list.py` owns channel/list extraction and video-id merging.
-
-`video_detail.py` owns per-video yt-dlp fetching, error classification, and metadata sanitization.
+`YoutubeChannelStatus` defines status values, busy states, and copy-link eligibility. `YoutubeChannel` owns persisted state-transition helpers so synchronization and deletion code update status and progress fields consistently.
 
 ## Data Model
 
 ### Channels
 
 `youtube_channels` stores channel identity and synchronization state:
-
-- `youtube_id`
-  - unique
-  - route/feed identifier
-  - normally the preferred `@handle` when one is resolved
-- `youtube_channel_id`
-  - unique and nullable
-  - stable `UC...` channel id
+- `youtube_id` (unique) - route, display, feed, and artifact identity; normally promoted to `@handle` when resolved
+- `youtube_channel_id` (unique, nullable) - stable YouTube `UC...` ID
 - `channel_name`
-- `status`
+- `status` (cast through `YoutubeChannelStatus`)
 - `last_sync_at`
 - `last_video_id`
 - `last_error`
 - `active_video_batch_id`
 - `video_fetch_progress_current`
 - `video_fetch_progress_total`
-- timestamps
 
-`status` is cast through `YoutubeChannelStatus`.
+Busy statuses are `queued`, `syncing`, `fetching video list`, `fetching videos`, `building feed`, and `deleting`. Non-busy failure states are `failed` and `feed failed`.
 
-Busy states cover queued/synchronization/fetch/build/delete work. RSS-link copy is allowed only while the channel is `idle`.
+`last_sync_at` is set by `markIdle()`, representing the last successful return to `idle`.
 
-`active_video_batch_id` connects application state to Laravel batch state. Missing, finished, or cancelled batch references can be cleared by `YoutubeBatchManager`.
+`active_video_batch_id` links a channel to Laravel's `job_batches` table. `YoutubeBatchManager` clears stale pointers when a referenced batch is missing, finished, or cancelled where appropriate.
 
 ### Videos
 
-`youtube_videos` stores persisted video metadata:
-
-- `youtube_video_id`
-  - unique
-- `youtube_channel_id`
-  - foreign key to local `youtube_channels.id`
-  - cascade delete
+`youtube_videos` stores normalized video metadata used to build channel feeds:
+- `youtube_video_id` (unique)
+- `youtube_channel_id` (foreign key to `youtube_channels.id`, cascade delete)
 - `video_title`
 - `published_date`
 - `updated_date`
@@ -345,118 +312,89 @@ Busy states cover queued/synchronization/fetch/build/delete work. RSS-link copy 
 - `media_description`
 - timestamps
 
-Relevant indexes include:
-
+Indexes:
 - `(youtube_channel_id, published_date)`
 - `is_upcoming`
 - `scheduled_start_at`
 
-`is_upcoming` keeps scheduled/live videos eligible for later detail refreshes while normal stored videos can be skipped.
+### Queue, Batch, Cache, and Session State
 
-### Options
+The application uses Laravel's database-backed queue, cache, and session stores.
 
-`options` stores application settings as scalar values.
-
-The current setting is:
-
-- `channels_per_page`
-
-### Queue and Batch State
-
-Laravel queue infrastructure uses tables including:
-
+Relevant Laravel tables:
 - `jobs`
 - `failed_jobs`
 - `job_batches`
+- `cache`
+- `cache_locks`
+- `sessions`
 
-The channel row keeps its active video batch id and progress counters so UI/application state can be reconciled with Laravel batch state.
+These back queued synchronization jobs, unique-job locks, queue rate limits, video batches, maintenance and update interval gates, and `yt-dlp` failure counters.
 
 ## Storage and External Process Boundary
 
-Generated feeds are stored on Laravel's `public` disk:
+MySQL is the canonical store for saved channels, normalized videos, and Options.
+
+Generated Atom feeds are published on Laravel's `public` disk and derived from database state:
 
 ```text
 storage/app/public/feeds/{youtube_id}.xml
 ```
 
-Per-channel Python artifacts are stored under:
+Per-channel Python synchronization artifacts are stored under:
 
 ```text
-python/yt-dlp_jsons/{youtube_id}
+python/yt-dlp_jsons/{youtube_id}/
+  channel.json
+  videos.jsonl
+  video_id_chunks/*.jsonl
+  video_chunks/*.jsonl
 ```
 
-Expected Python artifacts include:
+- `channel.json` holds normalized channel metadata used for name and identity reconciliation
+- `videos.jsonl` holds flat video list entries consumed by `VideoChunkPlanner`
+- `video_id_chunks/*.jsonl` holds planner input chunks with fallback list metadata
+- `video_chunks/*.jsonl` holds compact detail and fallback output consumed by `FetchYoutubeVideoChunkJob`
 
-```text
-channel.json
-videos.jsonl
-video_id_chunks/*.jsonl
-video_chunks/*.jsonl
-```
+`VideoChunkPlanner` clears `video_id_chunks/` and `video_chunks/` before writing a new plan. `video_fetch_chunk.py` writes temporary per-video JSON payloads under `tmp/` and cleans them up after combining the chunk output.
 
-`channel_fetch.py` produces the channel metadata and video-id list consumed by Laravel.
-
-Channel-list collection combines relevant YouTube surfaces including:
-
-- channel metadata/root extraction
+`channel_list.py` fetches the channel root for identity metadata, then merges and deduplicates entries across:
 - `/videos`
 - `/streams`
 - `/shorts`
-- the uploads playlist when the stable channel id is known
+- the `UUMO...` members-only playlist when a `UC...` channel ID is available
 
-Video ids are merged and deduplicated before Laravel plans detail work.
+Normal Python subprocesses use `PythonBinaryResolver::resolve()` (project virtual environment first, falling back to system `python`). `UpdateYtDlpJob` uses `resolveVenvOrFail()` so `pip` always targets the project virtual environment.
 
-`video_fetch_chunk.py` writes compact JSONL payloads containing the fields Laravel consumes. Reducing the cross-process payload keeps chunk processing bounded and avoids retaining unnecessary yt-dlp metadata in PHP.
-
-Normal Python execution resolves the project virtual environment first and can fall back to the system `python` executable. The yt-dlp update path requires the project virtual environment.
-
-If `youtube_id` changes from a stable `UC...` id to an `@handle`, an older Python artifact directory is not automatically renamed.
+When `youtube_id` is promoted from a `UC...` ID to an `@handle`, previously written files under the old `UC...` identifier are not automatically renamed.
 
 ## UI
 
-The main application pages are:
-
+The main application views are:
 - `resources/views/Index.blade.php`
 - `resources/views/Options.blade.php`
 
-Shared/page-specific assets include:
+The Channels page uses Livewire for server-owned interaction and small browser scripts for client-only behavior:
+- `public/js/app-ui.js` - theme persistence in `localStorage` and mobile sidebar navigation
+- `public/js/rss-copy-to-clipboard.js` - Clipboard API and fallback copy listener for Livewire copy events
+- `public/js/localize-datetime.js` - converts UTC timestamps prepared by Livewire into local browser time (including after DOM updates)
 
-- `public/css/shared.css`
-- `public/css/index.css`
-- `public/css/options.css`
-- `public/js/app-ui.js`
-- `public/js/rss-copy-to-clipboard.js`
-- `public/js/localize-datetime.js`
-
-Blade-loaded local CSS/JS uses `filemtime()` query strings for cache busting.
-
-The Channels page uses Livewire pagination/search/sorting and periodic polling for synchronization state.
-
-Displayed channel timestamps are localized in the browser while persisted synchronization/video timestamps remain UTC.
+Stylesheets are split into `public/css/shared.css`, `public/css/index.css`, and `public/css/options.css`. Public CSS and JS assets use `filemtime()` query strings for cache busting.
 
 ## Logging
 
-Laravel and the Python YouTube processes use matching weekly UTC log rotation.
+Laravel and the Python YouTube scripts use matching weekly UTC log rotation.
 
 - Laravel handler: `app/Logging/WeeklyRotatingFileHandler.php`
 - Python handler: `python/yt-dlp/lib/weekly_logging.py`
 
-The main log families are:
-
-- Laravel
-- Python process
-- YouTube synchronization
-- yt-dlp update
-
-Configuration of retention belongs in [CONFIGURATION.md](CONFIGURATION.md).
+Laravel passes `LOG_RETENTION_DAYS` to Python subprocesses so both handlers enforce the same retention period. Configuration of log files and retention belongs in [Logs](CONFIGURATION.md#logs).
 
 ## Maintenance Commands
 
-Project-specific Artisan commands are implemented under `app/Console/Commands`.
-
-Main commands are:
+Project-specific Artisan commands are implemented under `app/Console/Commands`:
 
 - `youtube:maintenance`
 - `youtube:yt-dlp:update`
 
-How and when to run them is documented in [CONFIGURATION.md](CONFIGURATION.md).
+How and when to run them is documented in [Recovery and Maintenance](CONFIGURATION.md#recovery-and-maintenance).
