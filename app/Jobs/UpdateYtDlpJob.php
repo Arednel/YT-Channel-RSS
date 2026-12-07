@@ -89,6 +89,7 @@ class UpdateYtDlpJob implements ShouldQueue
             'pip',
             'install',
             '--upgrade',
+            '--no-cache-dir',
             '--disable-pip-version-check',
             'yt-dlp[default,deno]',
         ]);

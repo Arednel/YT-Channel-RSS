@@ -47,12 +47,13 @@ COPY --from=python-runtime /usr/local /usr/local
 
 # Create python venv and install Python dependencies
 RUN python3 -m venv /var/www/youtube_rss/python/venv \
-    && /var/www/youtube_rss/python/venv/bin/pip install pip \
-    && /var/www/youtube_rss/python/venv/bin/pip install -r /var/www/youtube_rss/python/requirements.txt
+    && /var/www/youtube_rss/python/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /var/www/youtube_rss/python/venv/bin/pip install --no-cache-dir -r /var/www/youtube_rss/python/requirements.txt
 
 # Set permissions
-RUN chown -R www-data:www-data /var/www/youtube_rss/storage /var/www/youtube_rss/bootstrap/cache /var/www/youtube_rss/python/yt-dlp_jsons \
-    && chmod -R ug+rwx /var/www/youtube_rss/storage /var/www/youtube_rss/bootstrap/cache /var/www/youtube_rss/python/yt-dlp_jsons
+RUN chown -R www-data:www-data /var/www/youtube_rss/storage /var/www/youtube_rss/bootstrap/cache /var/www/youtube_rss/python/yt-dlp_jsons /var/www/youtube_rss/python/venv \
+    && chmod -R ug+rwx /var/www/youtube_rss/storage /var/www/youtube_rss/bootstrap/cache /var/www/youtube_rss/python/yt-dlp_jsons \
+    && chmod -R ug+rwX /var/www/youtube_rss/python/venv
 
 # Copy entrypoint script
 COPY docker/docker-app-entrypoint.sh /usr/local/bin/docker-app-entrypoint.sh

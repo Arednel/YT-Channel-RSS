@@ -256,6 +256,9 @@ The Docker `tests` service is one-off and does not start during normal applicati
   1. `FetchYoutubeChannelInfoAndVideoListJob`
   2. `DispatchYoutubeVideoSyncPhaseJob`
 
+`tests/Unit/Youtube/UpdateYtDlpJobTest.php`
+- Covers `UpdateYtDlpJob` `pip` upgrade command flags (including `--no-cache-dir`) and recording the last successful update timestamp.
+
 `tests/Unit/Youtube/YoutubeChannelReferenceTest.php`
 - Covers channel reference parsing/normalization, supported URL forms, canonical YouTube URLs, and metadata handle fallbacks.
 

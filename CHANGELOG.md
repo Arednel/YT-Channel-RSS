@@ -22,6 +22,7 @@ All notable changes to this project are documented in this file.
 
 * Configured Docker application processes to run as `www-data`, preventing shared cache and storage permission errors.
 * Fixed PHPUnit cache permission warnings in Docker.
+* Fixed in-container `yt-dlp` updates in Docker by making `python/venv` writable by `www-data` and disabling `pip` cache writes.
 
 ## 0.7.0 - 2026-09-11
 

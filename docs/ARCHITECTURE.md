@@ -174,7 +174,7 @@ The scheduler also dispatches `UpdateYtDlpJob('weekly-schedule')` on the configu
 - rate-limit errors clear the counter and do not count toward an update trigger
 - when consecutive failures exceed the configured threshold and the dispatch cooldown gate can be acquired, the counter is cleared and `UpdateYtDlpJob` is dispatched
 
-`UpdateYtDlpJob` uses `WithoutOverlapping('yt-dlp-update')`, respects the auto-update toggle and minimum interval unless forced, requires the project Python virtual environment, runs `python -m pip install --upgrade --disable-pip-version-check yt-dlp[default,deno]`, stores the last successful update time in cache, and logs before/after versions.
+`UpdateYtDlpJob` uses `WithoutOverlapping('yt-dlp-update')`, respects the auto-update toggle and minimum interval unless forced, requires the project Python virtual environment, runs `python -m pip install --upgrade --no-cache-dir --disable-pip-version-check yt-dlp[default,deno]`, stores the last successful update time in cache, and logs before/after versions.
 
 How to run maintenance and manual or queued updates is documented in [Recovery and Maintenance](CONFIGURATION.md#recovery-and-maintenance) and [yt-dlp Auto-Update](CONFIGURATION.md#yt-dlp-auto-update).
 

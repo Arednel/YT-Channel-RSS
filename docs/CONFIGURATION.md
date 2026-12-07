@@ -59,7 +59,7 @@ Examples:
 
 ```bash
 docker compose --env-file docker/.env.docker exec app php artisan youtube:maintenance
-docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update
+docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update --queued
 ```
 
 ### Local / Manual Setup
@@ -202,7 +202,7 @@ php artisan youtube:yt-dlp:update
 Docker:
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update
+docker compose --env-file docker/.env.docker exec queue php artisan youtube:yt-dlp:update
 ```
 
 Force an update regardless of the automatic-update and interval settings:
@@ -214,7 +214,7 @@ php artisan youtube:yt-dlp:update --force
 Docker:
 
 ```bash
-docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp:update --force
+docker compose --env-file docker/.env.docker exec queue php artisan youtube:yt-dlp:update --force
 ```
 
 Queue the update instead of running it synchronously:
@@ -230,6 +230,8 @@ docker compose --env-file docker/.env.docker exec app php artisan youtube:yt-dlp
 ```
 
 Use `--force --queued` together to queue an update that bypasses the automatic-update and minimum-interval gates.
+
+In Docker, run synchronous updates in the `queue` container (or pass `--queued`) so the container executing YouTube fetches is updated.
 
 ## Environment Files
 
@@ -367,8 +369,6 @@ Docker override:
 ```dotenv
 YOUTUBE_YT_DLP_UPDATE_MIN_INTERVAL_HOURS=0
 ```
-
-In the default Docker image, `python/venv/` is created as `root` during image build while runtime processes run as `www-data`, so in-container `yt-dlp` updates require adjusting ownership or permissions on `python/venv/`.
 
 ### Logs
 
